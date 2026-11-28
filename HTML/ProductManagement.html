@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+        <title>Product Management | MiniLikha Crochet</title>
+
+        <!-- Google Font (matches the Figma design) -->
+        <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+        <!-- Bootstrap CSS -->
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+        <!-- Bootstrap Icons (for the edit/delete/image icons) -->
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+        <!-- Shared navigation -->
+        <link rel="stylesheet" href="Navigation.css">
+
+        <!-- Custom CSS -->
+        <link rel="stylesheet" href="ProductManagement.css">
+    </head>
+
+    <body data-page="product-management">
+        <div id="main">
+        <div class="page-content">
+
+            <!-- ===== Page header ===== -->
+            <div class="page-header">
+                <div>
+                    <h1 class="page-title">Product Management</h1>
+                    <p class="page-subtitle">Global product catalog</p>
+                </div>
+
+                <div class="page-actions">
+                    <select class="form-select category-filter" id="category-filter" aria-label="Filter by category">
+                        <option value="all" selected>All Categories</option>
+                    </select>
+
+                    <button type="button" class="btn add-product" id="open-product-dialog">
+                        Add Product
+                    </button>
+                </div>
+            </div>
+
+            <div class="alert alert-danger" id="product-message" role="alert" hidden></div>
+
+            <!-- ===== Product table ===== -->
+            <div class="product-table">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th scope="col">SKU</th>
+                            <th scope="col">Image</th>
+                            <th scope="col">Product</th>
+                            <th scope="col">Category</th>
+                            <th scope="col">Variations</th>
+                            <th scope="col">Customizable</th>
+                            <th scope="col">Price</th>
+                            <th scope="col">Low Stock Threshold</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="product-rows">
+                        <tr><td colspan="9" class="text-center text-muted">Loading products...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- ===== Add New Product popup ===== -->
+            <dialog class="product-details" id="productdetails">
+                <form id="product-form">
+
+                <!-- Header -->
+                <div class="dialog-header">
+                    <h5>Add New Product</h5>
+                    <button type="button" class="btn-close" id="close-product-dialog" aria-label="Close"></button>
+                </div>
+
+                <!-- Body -->
+                <div class="dialog-body">
+                    <div class="alert alert-danger" id="form-message" role="alert" hidden></div>
+
+                    <!-- Tabs -->
+                    <ul class="nav dialog-tabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button type="button" class="nav-link active" id="product-tab"
+                                    data-bs-toggle="tab" data-bs-target="#product-pane" role="tab">PRODUCT</button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button type="button" class="nav-link" id="materials-tab"
+                                    data-bs-toggle="tab" data-bs-target="#materials-pane" role="tab">MATERIALS</button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content">
+
+                        <!-- ===== PRODUCT TAB ===== -->
+                        <div class="tab-pane fade show active" id="product-pane" role="tabpanel">
+
+                            <!-- Image on the left, SKU / Name / Category on the right -->
+                            <div class="product-top">
+
+                                <div class="product-image">
+                                    <label class="form-label" for="product-image-input">Product Image</label>
+                                    <input type="file" class="visually-hidden" id="product-image-input" name="image"
+                                           accept="image/png,image/jpeg,image/webp,image/gif">
+                                    <label class="upload-box" for="product-image-input" id="product-image-upload">
+                                        <img id="product-image-preview" alt="Selected product preview" hidden>
+                                        <span class="upload-placeholder">
+                                            <i class="bi bi-image"></i>
+                                            <small>Choose image</small>
+                                        </span>
+                                    </label>
+                                    <small class="text-muted" id="product-image-help">PNG, JPG, WEBP, or GIF; up to 5 MB</small>
+                                </div>
+
+                                <div class="product-fields">
+                                    <div class="form-group">
+                                        <label class="form-label" for="product-sku">SKU</label>
+                                        <input type="text" class="form-control" id="product-sku" name="sku" placeholder="KYC-001" required>
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label class="form-label" for="product-name">Product Name</label>
+                                        <input type="text" class="form-control" id="product-name" name="productName" placeholder="Product name" required>
+                                    </div>
+
+                                    <div class="category">
+                                        <label class="form-label" for="product-category">Category</label>
+                                        <select class="form-select" id="product-category" name="category" required>
+                                            <option value="" selected disabled>Select Category</option>
+                                            <option value="Keychain">Keychain</option>
+                                            <option value="Bouquet">Bouquet</option>
+                                        </select>
+
+                                        <a href="#" class="add-link" id="add-category-link">Add New Category</a>
+
+                                        <!-- Hidden until "Add New Category" is clicked -->
+                                        <div class="new-category" id="new-category-row" hidden>
+                                            <input type="text" class="form-control" id="new-category-input"
+                                                   placeholder="Enter Category" maxlength="50" autocomplete="off">
+                                            <button type="button" class="btn confirm-category" id="confirm-category"
+                                                    aria-label="Add category">
+                                                <i class="bi bi-plus-lg"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-group">
+                                <label class="form-label" for="product-description">Description</label>
+                                <textarea class="form-control" id="product-description" name="description" rows="1"
+                                          placeholder="Short description of the product"></textarea>
+                            </div>
+
+                            <!-- Price and Low Stock side by side -->
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label class="form-label" for="product-price">Price (₱)</label>
+                                    <input type="number" class="form-control" id="product-price" name="price" value="0" min="0" step="0.01" required>
+                                </div>
+
+                                <div class="form-group">
+                                    <label class="form-label" for="lowstock-threshold">Low Stock</label>
+                                    <input type="number" class="form-control" id="lowstock-threshold" name="lowStock" value="0" min="0" step="1" required>
+                                </div>
+                            </div>
+
+                            <div class="form-field form-check">
+                                <input type="checkbox" class="form-check-input" id="customizable" name="customizable">
+                                <label class="form-check-label" for="customizable">Customizable</label>
+                            </div>
+
+                            <!-- Color Variations: label on the left, link on the right -->
+                            <div class="color-header">
+                                <span class="section-label">Color Variations</span>
+                                <a href="#" class="add-link" id="add-color-link">Add New Color</a>
+                            </div>
+
+                            <!-- Hidden until "Add New Color" is clicked. Color fields are added into #color-list -->
+                            <div class="color-box" id="color-box" hidden>
+                                <div class="color-list" id="color-list"></div>
+                                <button type="button" class="btn add-color-btn" id="add-color-field"
+                                        aria-label="Add another color">
+                                    <i class="bi bi-plus-lg"></i>
+                                </button>
+                            </div>
+
+                            <!-- Status -->
+                            <div class="section-label status-label">Status</div>
+                            <div class="status-options">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="status" id="status-active" value="Active" checked>
+                                    <label class="form-check-label" for="status-active">Active</label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio" name="status" id="status-inactive" value="Inactive">
+                                    <label class="form-check-label" for="status-inactive">Inactive</label>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        <!-- ===== MATERIALS TAB (placeholder) ===== -->
+                        <div class="tab-pane fade" id="materials-pane" role="tabpanel">
+                            <p class="text-muted pt-3">Materials form goes here.</p>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Footer -->
+                <div class="dialog-footer">
+                    <button type="button" class="btn cancel-btn" id="cancel-product-dialog">Cancel</button>
+                    <button type="submit" class="btn next-btn" id="save-product">Save Product</button>
+                </div>
+
+                </form>
+            </dialog>
+
+        </div>
+        </div>
+
+        <!-- Bootstrap JS (needed for the PRODUCT / MATERIALS tabs) -->
+        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js"></script>
+        <script src="Navigation.js"></script>
+        <script src="ProductManagement.js"></script>
+    </body>
+</html>
