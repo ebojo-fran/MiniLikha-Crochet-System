@@ -60,10 +60,11 @@
                             <th scope="col">Price</th>
                             <th scope="col">Low Stock Threshold</th>
                             <th scope="col">Status</th>
+                            <th scope="col"><span class="visually-hidden">Actions</span></th>
                         </tr>
                     </thead>
                     <tbody id="product-rows">
-                        <tr><td colspan="9" class="text-center text-muted">Loading products...</td></tr>
+                        <tr><td colspan="10" class="text-center text-muted">Loading products...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -74,7 +75,7 @@
 
                 <!-- Header -->
                 <div class="dialog-header">
-                    <h5>Add New Product</h5>
+                    <h5 id="product-dialog-title">Add New Product</h5>
                     <button type="button" class="btn-close" id="close-product-dialog" aria-label="Close"></button>
                 </div>
 
@@ -180,14 +181,18 @@
                                 <a href="#" class="add-link" id="add-color-link">Add New Color</a>
                             </div>
 
-                            <!-- Hidden until "Add New Color" is clicked. Color fields are added into #color-list -->
-                            <div class="color-box" id="color-box" hidden>
+                            <!-- Color checkboxes are created by ProductManagement.js (three per row).
+                                 "Add New Color" adds extra fields into #color-list and shows the + button. -->
+                            <div class="color-box" id="color-box">
                                 <div class="color-list" id="color-list"></div>
                                 <button type="button" class="btn add-color-btn" id="add-color-field"
-                                        aria-label="Add another color">
+                                        aria-label="Add another color" hidden>
                                     <i class="bi bi-plus-lg"></i>
                                 </button>
                             </div>
+
+                            <!-- One card (image, name, quantity) appears here for every checked color -->
+                            <div class="variation-list" id="variation-list"></div>
 
                             <!-- Status -->
                             <div class="section-label status-label">Status</div>
@@ -221,7 +226,46 @@
                 </form>
             </dialog>
 
+            <!-- ===== View Details popup ===== -->
+            <dialog class="product-details view-details" id="view-dialog">
+                <div class="dialog-header">
+                    <h5>Product Details</h5>
+                    <button type="button" class="btn-close" id="close-view-dialog" aria-label="Close"></button>
+                </div>
+
+                <div class="dialog-body" id="view-body"></div>
+
+                <div class="dialog-footer">
+                    <button type="button" class="btn cancel-btn" id="close-view-footer">Close</button>
+                </div>
+            </dialog>
+
+            <!-- ===== Delete confirmation popup ===== -->
+            <dialog class="product-details confirm-dialog" id="delete-dialog">
+                <div class="dialog-header">
+                    <h5>Delete Product</h5>
+                    <button type="button" class="btn-close" id="close-delete-dialog" aria-label="Close"></button>
+                </div>
+
+                <div class="dialog-body">
+                    <div class="alert alert-danger" id="delete-message" role="alert" hidden></div>
+                    <p class="confirm-text" id="delete-text"></p>
+                </div>
+
+                <div class="dialog-footer">
+                    <button type="button" class="btn cancel-btn" id="cancel-delete">Cancel</button>
+                    <button type="button" class="btn delete-btn" id="confirm-delete">Delete</button>
+                </div>
+            </dialog>
+
         </div>
+        </div>
+
+        <!-- Kebab menu shared by every table row -->
+        <div class="row-menu" id="row-menu" role="menu" hidden>
+            <button type="button" role="menuitem" data-action="view"><i class="bi bi-eye"></i> View Details</button>
+            <button type="button" role="menuitem" data-action="edit"><i class="bi bi-pencil"></i> Edit</button>
+            <button type="button" role="menuitem" data-action="delete" class="danger"><i class="bi bi-trash"></i> Delete</button>
         </div>
 
         <!-- Bootstrap JS (needed for the PRODUCT / MATERIALS tabs) -->

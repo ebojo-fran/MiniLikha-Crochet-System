@@ -7,7 +7,8 @@
    4. Product table
    5. Add New Product dialog
    6. Add New Category, Add New Color, and color variation cards
-   7. Small screens
+   7. Row menu (kebab), View Details and Delete popups
+   8. Small screens
    ============================================================ */
 
 
@@ -564,7 +565,7 @@ body {
     box-shadow: none;
 }
 
-/* ----- Add new color: gray box, three fields per row ----- */
+/* ----- Color Variations box: preset colors + custom colors, three per row ----- */
 .color-box {
     display: grid;
     grid-template-columns: repeat(3, 1fr);   /* three colors per row */
@@ -582,7 +583,7 @@ body {
     display: none;
 }
 
-/* the fields become grid cells, so the plus button follows the last one */
+/* the items become grid cells, so the + button follows the last one */
 .color-list {
     display: contents;
 }
@@ -599,6 +600,11 @@ body {
     flex-shrink: 0;
 }
 
+.color-item .form-check-label {
+    cursor: pointer;
+}
+
+/* text field for a color added with "Add New Color" */
 .color-input {
     flex: 1;
     min-width: 0;
@@ -638,7 +644,7 @@ body {
     box-shadow: none;
 }
 
-/* ----- One card per selected color (used in a later state) ----- */
+/* ----- One card per checked color: image, name, quantity ----- */
 .variation-card {
     display: flex;
     align-items: center;
@@ -650,13 +656,17 @@ body {
     background-color: #fff;
 }
 
+/* needed so the hidden attribute still works with display:flex */
+.variation-card[hidden] {
+    display: none;
+}
+
 .variation-card .upload-box {
     width: 2.25rem;
     height: 2.25rem;
     flex-shrink: 0;
-    border-style: solid;
-    border-width: 1px;
-    border-color: #bbb;
+    border: 1px dashed #777;
+    border-radius: 0.5rem;
 }
 
 .variation-card .upload-placeholder .bi {
@@ -665,37 +675,197 @@ body {
 
 .variation-name {
     flex: 1;
+    min-width: 0;
     font-weight: 500;
     font-size: 0.85rem;
+    word-break: break-word;
 }
 
 .variation-qty {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
+    gap: 0.15rem;
     font-size: 0.65rem;
     color: var(--muted);
 }
 
 .variation-qty input {
-    width: 4rem;
-    border: none;
-    border-bottom: 1px solid #ccc;
-    text-align: right;
+    width: 6rem;
+    padding: 0.3rem 0.6rem;
+    border: 1px solid #2b2b2b;
+    border-radius: 0.5rem;
+    background-color: #fff;
     font-size: 0.8rem;
     color: var(--text);
-    background: none;
-    padding: 0.1rem 0;
 }
 
 .variation-qty input:focus {
     outline: none;
-    border-bottom-color: var(--pink);
+    border-color: var(--pink);
+    box-shadow: 0 0 0 0.2rem rgba(240, 80, 140, 0.15);
+}
+
+/* read-only quantity in the View Details popup */
+.variation-qty-text {
+    font-size: 0.8rem;
+    color: #6b6368;
+    white-space: nowrap;
 }
 
 
 /* ============================================================
-   7. SMALL SCREENS: let the table scroll sideways
+   7. ROW MENU (kebab), VIEW DETAILS AND DELETE POPUPS
+   ============================================================ */
+
+/* ----- Kebab button in the last table column ----- */
+.product-table td.actions {
+    width: 3rem;
+    text-align: right;
+}
+
+.row-menu-btn {
+    font-size: 1.1rem;
+    line-height: 1;
+}
+
+/* ----- The floating menu (View Details / Edit / Delete) ----- */
+.row-menu {
+    position: fixed;
+    z-index: 1080;
+    min-width: 11rem;
+    padding: 0.35rem;
+    background-color: #fff;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.15);
+}
+
+.row-menu[hidden] {
+    display: none;
+}
+
+.row-menu button {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: none;
+    border-radius: 0.5rem;
+    background: none;
+    font-size: 0.85rem;
+    color: var(--text);
+    text-align: left;
+}
+
+.row-menu button:hover,
+.row-menu button:focus {
+    background-color: #fdf0f5;
+    color: var(--pink);
+    outline: none;
+}
+
+.row-menu button.danger {
+    color: #c0262d;
+}
+
+.row-menu button.danger:hover,
+.row-menu button.danger:focus {
+    background-color: #fdecee;
+    color: #c0262d;
+}
+
+/* ----- View Details popup ----- */
+.detail-top {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.detail-top .product-img {
+    width: 6rem;
+    height: 6rem;
+    flex-shrink: 0;
+    border-radius: 0.75rem;
+    font-size: 2rem;
+}
+
+.detail-name {
+    margin: 0 0 0.1rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.detail-sku {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+.detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem 1rem;
+    margin-bottom: 0.5rem;
+}
+
+.detail-item {
+    min-width: 0;
+}
+
+.detail-item.full {
+    grid-column: 1 / -1;
+}
+
+.detail-label {
+    display: block;
+    margin-bottom: 0.1rem;
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--muted);
+}
+
+.detail-value {
+    font-size: 0.85rem;
+    word-break: break-word;
+}
+
+.detail-section-title {
+    margin-top: 1rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+/* ----- Delete confirmation popup ----- */
+.confirm-dialog {
+    width: min(24rem, 92vw);
+}
+
+.confirm-text {
+    margin: 0;
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.delete-btn {
+    background-color: #dc3545;
+    border: 1px solid #dc3545;
+    color: #fff;
+}
+
+.delete-btn:hover {
+    background-color: #b02a37;
+    border-color: #b02a37;
+    color: #fff;
+}
+
+
+/* ============================================================
+   8. SMALL SCREENS: let the table scroll sideways
    ============================================================ */
 @media (max-width: 900px) {
     .product-table {
@@ -707,3 +877,6 @@ body {
     }
 }
 
+.page-content {
+    margin-left: 250px; /* match your sidebar's width */
+}
