@@ -5,6 +5,7 @@ const SUPABASE_REST_URL = SUPABASE_URL + "/rest/v1/";
 const SUPABASE_STORAGE_URL = SUPABASE_URL + "/storage/v1";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_aQAzfvCKEUWsGko72FSRSQ_83lQ4fIA";
 const PRODUCT_TABLE = "product_management";
+const FINISHED_GOODS_TABLE = "finished_goods";
 const PRODUCT_IMAGE_BUCKET = "product-images";
 const MAX_PRODUCT_IMAGE_SIZE = 5 * 1024 * 1024;
 const PRODUCT_IMAGE_EXTENSIONS = new Map([
@@ -13,10 +14,6 @@ const PRODUCT_IMAGE_EXTENSIONS = new Map([
     ["image/webp", "webp"],
     ["image/gif", "gif"]
 ]);
-
-// jsonb column that holds one entry per color: { color, quantity, image }.
-// The variation images live ONLY here, so the product table never shows them.
-const VARIATION_DETAILS_FIELD = "variation_details";
 
 // Colors listed in the Color Variations box (three per row)
 const PRESET_COLORS = [
@@ -38,8 +35,8 @@ const PRODUCT_FIELDS = [
     "customizable",
     "product_status",
     "product_variations",
-    VARIATION_DETAILS_FIELD,
-    "product_image"
+    "product_image",
+    "finished_goods(id,product_id,variation_name,variation_quantity,variation_image)"
 ];
 
 const productDialog = document.getElementById("productdetails");
@@ -250,6 +247,55 @@ async function requestProducts() {
     return rows;
 }
 
+async function syncFinishedGoods(productId, variationRows) {
+    const deleteUrl = new URL(FINISHED_GOODS_TABLE, SUPABASE_REST_URL);
+    deleteUrl.searchParams.set("product_id", "eq." + productId);
+
+    const deleteResponse = await fetch(deleteUrl, {
+        method: "DELETE",
+        headers: {
+            ...getApiHeaders(),
+            Accept: "application/json"
+        }
+    });
+
+    if (!deleteResponse.ok) {
+        throw await getResponseError(deleteResponse);
+    }
+
+    if (!variationRows.length) {
+        return [];
+    }
+
+    const insertUrl = new URL(FINISHED_GOODS_TABLE, SUPABASE_REST_URL);
+    const payload = variationRows.map(function (item) {
+        return {
+            product_id: productId,
+            variation_name: item.color,
+            variation_quantity: item.quantity,
+            variation_image: item.image || null
+        };
+    });
+
+    const insertResponse = await fetch(insertUrl, {
+        method: "POST",
+        headers: {
+            ...getApiHeaders(),
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Prefer: "return=representation"
+        },
+        body: JSON.stringify(payload)
+    });
+
+    if (!insertResponse.ok) {
+        throw await getResponseError(insertResponse);
+    }
+
+    const savedVariations = await insertResponse.json();
+    return Array.isArray(savedVariations) ? savedVariations : [];
+}
+
 /* ===== Categories ===== */
 
 function addOption(select, value, label) {
@@ -384,7 +430,11 @@ function renderProducts() {
             nameCell.appendChild(description);
         }
         addCell(row, product.product_category);
-        addCell(row, product.product_variations || "-", "variation");
+        const variations = getProductVariations(product);
+        const variationsLabel = variations.length
+            ? variations.map(function (v) { return v.color; }).join(", ")
+            : (product.product_variations || "-");
+        addCell(row, variationsLabel, "variation");
         addCell(row, product.customizable ? "Yes" : "No");
         addCell(row, formatPrice(product.product_price), "price");
         addCell(row, product.lowstock_thereshold, "threshold");
@@ -668,34 +718,27 @@ function collectVariations() {
     return result;
 }
 
-// Reads the saved variations of a product (used by edit and view)
+// Reads the saved variations of a product from finished_goods (used by edit and view)
 function getProductVariations(product) {
-    let details = product[VARIATION_DETAILS_FIELD];
+    const rows = product && Array.isArray(product.finished_goods) ? product.finished_goods : [];
 
-    if (typeof details === "string") {
-        try {
-            details = JSON.parse(details);
-        } catch (error) {
-            details = null;
-        }
-    }
-
-    if (Array.isArray(details) && details.length > 0) {
-        return details
-            .filter(function (detail) {
-                return detail && typeof detail.color === "string" && detail.color.trim();
+    if (rows.length > 0) {
+        return rows
+            .filter(function (row) {
+                return row && typeof row.variation_name === "string" && row.variation_name.trim();
             })
-            .map(function (detail) {
-                const quantity = Number(detail.quantity);
+            .map(function (row) {
+                const quantity = Number(row.variation_quantity);
                 return {
-                    color: detail.color.trim(),
+                    id: row.id,
+                    color: row.variation_name.trim(),
                     quantity: Number.isFinite(quantity) && quantity > 0 ? Math.trunc(quantity) : 0,
-                    image: isWebUrl(detail.image) ? detail.image : null
+                    image: isWebUrl(row.variation_image) ? row.variation_image : null
                 };
             });
     }
 
-    // Older products only have the comma-separated names
+    // Fallback for older products that only have comma-separated variation names
     return String(product.product_variations || "")
         .split(",")
         .map(function (name) { return name.trim(); })
@@ -935,7 +978,7 @@ async function saveProduct(event) {
             payload.product_image = null;   // when editing, the saved image is left as it is
         }
 
-        const details = [];
+        const variationRows = [];
         for (const variation of variations) {
             let image = variation.existingImage;
             if (variation.file) {
@@ -944,9 +987,12 @@ async function saveProduct(event) {
                 uploadedPaths.push(uploaded.path);
                 image = uploaded.url;
             }
-            details.push({ color: variation.color, quantity: variation.quantity, image: image || null });
+            variationRows.push({
+                color: variation.color,
+                quantity: variation.quantity,
+                image: image || null
+            });
         }
-        payload[VARIATION_DETAILS_FIELD] = details;
 
         saveButton.textContent = "Saving...";
         const url = new URL(PRODUCT_TABLE, SUPABASE_REST_URL);
@@ -980,6 +1026,9 @@ async function saveProduct(event) {
         writeAccepted = true;
 
         const savedProduct = savedRows[0];
+        const savedFinishedGoods = await syncFinishedGoods(savedProduct.product_id, variationRows);
+        savedProduct.finished_goods = savedFinishedGoods;
+
         const newUrls = collectImageUrls(savedProduct);
         const staleUrls = isEdit
             ? collectImageUrls(editingProduct).filter(function (oldUrl) { return !newUrls.includes(oldUrl); })

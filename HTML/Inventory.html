@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory</title>
+  <link rel="stylesheet" href="inventory.css">
+</head>
+<body>
+  <!-- Navigation is injected by navigationClient.js (mountNavigation) -->
+  <main id="main" class="page">
+    <header>
+      <h1 class="page-title">Inventory</h1>
+      <p class="page-subtitle">Stock levels for finished goods and production materials</p>
+    </header>
+
+    <section class="card">
+      <div class="toolbar">
+        <div class="tabs" role="tablist">
+          <button class="tab is-active" role="tab" data-section="finished" aria-selected="true">Finished Goods</button>
+          <button class="tab" role="tab" data-section="materials" aria-selected="false">Raw Materials</button>
+        </div>
+        <div class="filters">
+          <select id="categoryFilter" class="select" aria-label="Filter by category">
+            <option value="All">All Categories</option>
+          </select>
+          <select id="statusFilter" class="select" aria-label="Filter by stock status">
+            <option value="All">All Statuses</option>
+            <option value="In Stock">In Stock</option>
+            <option value="Low Stock">Low Stock</option>
+            <option value="Out of Stock">Out of Stock</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th id="thId" class="text-left">SKU</th>
+              <th id="thName" class="text-left">Product</th>
+              <th class="text-left">Category</th>
+              <th class="text-right">Total</th>
+              <th class="text-left">Variations</th>
+              <th class="text-right">Stock</th>
+              <th class="text-center">Status</th>
+              <th class="text-center">Level</th>
+              <th class="text-center">Action</th>
+            </tr>
+          </thead>
+          <tbody id="inventoryBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Edit variation modal -->
+  <div id="editModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+      <div class="modal-head">
+        <h2 id="editTitle" class="modal-title"></h2>
+        <button class="modal-x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="editName">Variation</label>
+          <input id="editName" class="input" type="text">
+        </div>
+        <div class="field">
+          <label for="editStock">Stock</label>
+          <input id="editStock" class="input" type="number" min="0">
+        </div>
+        <p id="editError" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button class="btn btn-outline" data-close>Cancel</button>
+          <button id="editSave" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remove variation modal -->
+  <div id="removeModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="removeTitle">
+      <div class="modal-head">
+        <h2 id="removeTitle" class="modal-title">Remove Variation</h2>
+        <button class="modal-x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="removeText" class="remove-text"></p>
+        <p id="removeError" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button class="btn btn-outline" data-close>Cancel</button>
+          <button id="removeConfirm" class="btn btn-danger">Remove</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="inventory.js"></script>
+</body>
+</html>
