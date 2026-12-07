@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PRODUCT_TYPES, RAW_MATERIAL_CATEGORIES } from '../types';
 import type { Product, ProductType, RawMaterial, RawMaterialCategory, Variation } from '../types';
 import { ProductTypeBadge, StockLevelBar, StockStatusBadge } from '../components/StatusBadge';
 import Modal from '../components/Modal';
+import { mountNavigation } from './navigationClient';
 
 interface Props {
   products: Product[];
@@ -40,6 +41,10 @@ export default function Inventory({
   onUpdateMaterial,
   onRemoveMaterial,
 }: Props) {
+  useEffect(() => {
+    mountNavigation('inventory').catch(error => console.error(error));
+  }, []);
+
   const [section, setSection] = useState<Section>('finished');
   const [typeFilter, setTypeFilter] = useState<ProductType | 'All'>('All');
   const [materialCategoryFilter, setMaterialCategoryFilter] = useState<RawMaterialCategory | 'All'>('All');
@@ -107,7 +112,7 @@ export default function Inventory({
   };
 
   return (
-    <div className="p-6 space-y-5">
+    <main id="main" className="p-6 space-y-5">
       <div>
         <h1 className="text-xl font-semibold text-gray-900">Inventory</h1>
         <p className="text-sm text-gray-400">Stock levels for finished goods and production materials</p>
@@ -235,6 +240,6 @@ export default function Inventory({
           </div>
         </Modal>
       )}
-    </div>
+    </main>
   );
 }

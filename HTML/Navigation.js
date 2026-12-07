@@ -1,196 +1,172 @@
-/* ============================================================
-   NAVIGATION (header + sidebar)
+const navScriptUrl = document.currentScript.src;
+const navBase = new URL(".", navScriptUrl);
+let navigationPromise = null;
+let lowStockAlerts = [];
+let navigationEventsBound = false;
 
-   A page only needs: <body data-page="...">, <div id="main">,
-   navigation.css and this file. The header and sidebar are
-   built here, so they are written in ONE place only.
-   ============================================================ */
-
-// Folder of this file, e.g. file:///.../MiniLikha System/navigation/
-const navBase = document.currentScript.src.replace(/[^\/]*$/, "");
-
-// The sidebar pages. Edit the links here, once. Each link starts from the
-// project folder: one folder per page, named after the page.
-const navPages = [
-    { id: "dashboard",           name: "Dashboard",           icon: "bi-grid",       link: "dashboard/dashboard.html" },
-    { id: "product-management",  name: "Product Management",  icon: "bi-tag",        link: "HTML/ProductManagement.html" },
-    { id: "inventory",           name: "Inventory",           icon: "bi-box-seam",   link: "inventory/inventory.html" },
-    { id: "customer-management", name: "Customer Management", icon: "bi-people",     link: "customer-management/customer-management.html" },
-    { id: "transactions",        name: "Transactions",        icon: "bi-clipboard",  link: "transactions/transactions.html" },
-    { id: "supplier-management", name: "Supplier Management", icon: "bi-truck",      link: "supplier-management/supplier-management.html" },
-    { id: "report",              name: "Report",              icon: "bi-bar-chart",  link: "report/report.html" },
-    { id: "staff-management",    name: "Staff Management",    icon: "bi-person",     link: "staff-management/staff-management.html" },
-    { id: "settings",            name: "Settings",            icon: "bi-gear",       link: "settings/settings.html" }
-];
-
-const logoutLink = "#";     // change to your login page, e.g. "login/login.html"
-
-
-/* ===== Build the header and sidebar ===== */
-let sidebarLinks = "";
-
-navPages.forEach(function (page) {
-    sidebarLinks +=
-        '<a href="' + navBase + '../' + page.link + '" data-page="' + page.id + '" data-label="' + page.name + '">' +
-            '<i class="bi ' + page.icon + '"></i><span>' + page.name + '</span>' +
-        '</a>';
-});
-
-const navHTML =
-    '<header class="topbar">' +
-        '<button type="button" class="logo-btn" onclick="toggleNav()" aria-label="Expand or minimize the sidebar">' +
-            '<img src="' + navBase + 'logo.png" alt="MiniLikha">' +
-        '</button>' +
-
-        '<div class="topbar-right">' +
-            '<div class="low-stock" id="lowStock">' +
-                '<button type="button" class="low-stock-btn" id="lowStockBtn" onclick="toggleLowStock()" aria-expanded="false">' +
-                    '<span class="low-stock-dot"></span>' +
-                    '<i class="bi bi-exclamation-triangle"></i>' +
-                    '<span id="lowStockText">Low Stock: 0 items</span>' +
-                    '<i class="bi bi-chevron-down low-stock-chevron"></i>' +
-                '</button>' +
-
-                '<div class="low-stock-panel" id="lowStockPanel" hidden>' +
-                    '<h6 class="low-stock-title">Low Stock Alerts</h6>' +
-                    '<div class="low-stock-filter">' +
-                        '<button type="button" class="filter-chip active" data-filter="all">All</button>' +
-                        '<button type="button" class="filter-chip" data-filter="product">Products</button>' +
-                        '<button type="button" class="filter-chip" data-filter="material">Materials</button>' +
-                    '</div>' +
-                    '<div class="low-stock-list" id="lowStockList"></div>' +
-                '</div>' +
-            '</div>' +
-
-            '<div class="profile-icon" id="profileIcon" title="Profile">U</div>' +
-        '</div>' +
-    '</header>' +
-
-    '<div id="mySidenav" class="sidenav">' +
-        sidebarLinks +
-        '<div class="sidenav-bottom">' +
-            '<a href="' + logoutLink + '" data-label="Logout">' +
-                '<i class="bi bi-box-arrow-right"></i><span>Logout</span>' +
-            '</a>' +
-        '</div>' +
-    '</div>';
-
-document.body.insertAdjacentHTML("afterbegin", navHTML);
-
-
-/* ===== Sidebar: minimized <-> expanded (only the logo toggles it) ===== */
-function toggleNav() {
-    document.body.classList.toggle("nav-expanded");
-    try {
-        localStorage.setItem("navExpanded", document.body.classList.contains("nav-expanded"));
-    } catch (e) {}
+function ensureStylesheet(id, href) {
+    if (document.getElementById(id)) return;
+    if (Array.from(document.querySelectorAll('link[rel="stylesheet"]')).some((link) => link.href === new URL(href, document.baseURI).href)) return;
+    const link = document.createElement("link");
+    link.id = id;
+    link.rel = "stylesheet";
+    link.href = href;
+    document.head.appendChild(link);
 }
 
-// Keep the same sidebar size when moving to another page
-try {
-    if (localStorage.getItem("navExpanded") === "true") {
-        document.body.classList.add("nav-expanded");
-    }
-} catch (e) {}
-
-
-/* ===== Highlight the current page in the sidebar ===== */
-const currentPage = document.body.dataset.page;
-
-document.querySelectorAll(".sidenav a[data-page]").forEach(function (link) {
-    if (link.dataset.page === currentPage) {
-        link.classList.add("active");
-    }
-});
-
-
-/* ===== Profile icon: initials from the email used at login ===== */
-// The login page should save the email like this:
-//     localStorage.setItem("userEmail", email);
 function getInitials(email) {
-    const name  = email.split("@")[0];
-    const parts = name.split(/[._\-+\d]+/).filter(Boolean);   // maria.santos -> maria, santos
-
-    if (parts.length === 0) return "U";
-
-    const first = parts[0][0];
-    const last  = parts.length > 1 ? parts[parts.length - 1][0] : "";
-    return (first + last).toUpperCase();
-}
-
-let userEmail = "user@gmail.com";
-try { userEmail = localStorage.getItem("userEmail") || userEmail; } catch (e) {}
-
-document.getElementById("profileIcon").textContent = getInitials(userEmail);
-
-
-/* ===== Low Stock notification ===== */
-const lowStock      = document.getElementById("lowStock");
-const lowStockBtn   = document.getElementById("lowStockBtn");
-const lowStockPanel = document.getElementById("lowStockPanel");
-const lowStockList  = document.getElementById("lowStockList");
-
-// No alerts yet. Later, fill this from the database. Each alert looks like:
-//     { name: "Green Dino Long Neck", type: "product", remaining: 0 }
-// type is "product" or "material"
-const lowStockAlerts = [];
-
-// Dashboard and Settings only show the logo and the profile icon
-if (currentPage === "dashboard" || currentPage === "settings") {
-    lowStock.hidden = true;
+    const parts = email.split("@")[0].split(/[._\-+\d]+/).filter(Boolean);
+    if (!parts.length) return "U";
+    return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
 function showAlerts(filter) {
-    const shown = lowStockAlerts.filter(function (item) {
-        return filter === "all" || item.type === filter;
-    });
-
-    lowStockList.innerHTML = "";
-
-    if (shown.length === 0) {
-        lowStockList.innerHTML = "<p class='low-stock-empty'>No low stock alerts.</p>";
+    const list = document.getElementById("lowStockList");
+    if (!list) return;
+    const shown = lowStockAlerts.filter((item) => filter === "all" || item.type === filter);
+    list.replaceChildren();
+    if (!shown.length) {
+        const empty = document.createElement("p");
+        empty.className = "low-stock-empty";
+        empty.textContent = "No low stock alerts.";
+        list.appendChild(empty);
         return;
     }
-
-    shown.forEach(function (item) {
+    shown.forEach((item) => {
         const card = document.createElement("div");
         card.className = "alert-item";
-        card.innerHTML = "<strong></strong><small></small>";
-        card.querySelector("strong").textContent = item.name;
-        card.querySelector("small").textContent  = "Remaining : " + item.remaining;
-        lowStockList.appendChild(card);
+        const name = document.createElement("strong");
+        name.textContent = item.name;
+        const remaining = document.createElement("small");
+        remaining.textContent = "Remaining : " + item.remaining;
+        card.append(name, remaining);
+        list.appendChild(card);
     });
-}
-
-function toggleLowStock() {
-    const open = lowStockPanel.hidden;      // hidden now -> it will open
-    lowStockPanel.hidden = !open;
-    lowStockBtn.classList.toggle("open", open);
-    lowStockBtn.setAttribute("aria-expanded", open);
 }
 
 function closeLowStock() {
-    lowStockPanel.hidden = true;
-    lowStockBtn.classList.remove("open");
-    lowStockBtn.setAttribute("aria-expanded", "false");
+    const panel = document.getElementById("lowStockPanel");
+    const button = document.getElementById("lowStockBtn");
+    if (!panel || !button) return;
+    panel.hidden = true;
+    button.classList.remove("open");
+    button.setAttribute("aria-expanded", "false");
 }
 
-// Filter buttons
-document.querySelectorAll(".filter-chip").forEach(function (chip) {
-    chip.addEventListener("click", function () {
-        document.querySelectorAll(".filter-chip").forEach(function (c) { c.classList.remove("active"); });
-        chip.classList.add("active");
-        showAlerts(chip.dataset.filter);
+function bindNavigation() {
+    const currentPage = document.body.dataset.page;
+    const sidebar = document.getElementById("mySidenav");
+    if (!sidebar) return;
+
+    sidebar.querySelectorAll("a[data-page]").forEach((link) => {
+        const active = link.dataset.page === currentPage;
+        link.classList.toggle("active", active);
+        if (active) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
     });
-});
 
-// Close the panel when clicking outside it or pressing Escape
-document.addEventListener("click", function (e) {
-    if (!lowStock.contains(e.target)) closeLowStock();
-});
-document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") closeLowStock();
-});
+    if (navigationEventsBound) return;
+    navigationEventsBound = true;
 
-document.getElementById("lowStockText").textContent = "Low Stock: " + lowStockAlerts.length + " items";
-showAlerts("all");
+    try {
+        if (localStorage.getItem("navExpanded") === "true") {
+            document.body.classList.add("nav-expanded");
+        }
+    } catch (error) {
+        // Navigation still works when storage is unavailable.
+    }
+
+    let email = "user@gmail.com";
+    try {
+        email = localStorage.getItem("userEmail") || email;
+    } catch (error) {
+        // Use the default initials when storage is unavailable.
+    }
+    const profile = document.getElementById("profileIcon");
+    if (profile) profile.textContent = getInitials(email);
+
+    const lowStock = document.getElementById("lowStock");
+    const lowStockText = document.getElementById("lowStockText");
+    if (currentPage === "dashboard" || currentPage === "settings") {
+        if (lowStock) lowStock.hidden = true;
+    }
+    if (lowStockText) lowStockText.textContent = "Low Stock: " + lowStockAlerts.length + " items";
+
+    document.querySelectorAll(".filter-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+            document.querySelectorAll(".filter-chip").forEach((item) => item.classList.remove("active"));
+            chip.classList.add("active");
+            showAlerts(chip.dataset.filter);
+        });
+    });
+
+    document.addEventListener("click", (event) => {
+        const lowStockElement = document.getElementById("lowStock");
+        if (lowStockElement && !lowStockElement.contains(event.target)) closeLowStock();
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") closeLowStock();
+    });
+    showAlerts("all");
+}
+
+async function loadNavigation() {
+    ensureStylesheet("navigation-icons", "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css");
+    ensureStylesheet("navigation-styles", new URL("Navigation.css", navBase).href);
+
+    if (!document.getElementById("mySidenav")) {
+        const response = await fetch(new URL("Navigation.html", navBase));
+        if (!response.ok) throw new Error("Navigation markup could not be loaded: " + response.status);
+        const html = await response.text();
+        const template = new DOMParser().parseFromString(html, "text/html");
+        const header = template.querySelector(".topbar");
+        const sidebar = template.querySelector("#mySidenav");
+        if (!header || !sidebar) throw new Error("Navigation.html is missing its header or sidebar.");
+        template.querySelectorAll("[src], [href]").forEach((element) => {
+            ["src", "href"].forEach((attribute) => {
+                const value = element.getAttribute(attribute);
+                if (value && !value.startsWith("#") && !/^(?:[a-z]+:|\/\/)/i.test(value)) {
+                    element.setAttribute(attribute, new URL(value, navBase).href);
+                }
+            });
+        });
+        document.body.insertBefore(sidebar, document.body.firstChild);
+        document.body.insertBefore(header, document.body.firstChild);
+    }
+
+    bindNavigation();
+}
+
+window.toggleNav = function () {
+    document.body.classList.toggle("nav-expanded");
+    try {
+        localStorage.setItem("navExpanded", String(document.body.classList.contains("nav-expanded")));
+    } catch (error) {
+        // The sidebar toggle remains available without persistent storage.
+    }
+};
+
+window.toggleLowStock = function () {
+    const panel = document.getElementById("lowStockPanel");
+    const button = document.getElementById("lowStockBtn");
+    if (!panel || !button) return;
+    const open = panel.hidden;
+    panel.hidden = !open;
+    button.classList.toggle("open", open);
+    button.setAttribute("aria-expanded", String(open));
+};
+
+window.initNavigation = function () {
+    if (!navigationPromise) {
+        navigationPromise = loadNavigation().catch((error) => {
+            navigationPromise = null;
+            console.error(error);
+            throw error;
+        });
+    } else if (document.getElementById("mySidenav")) {
+        bindNavigation();
+    }
+    return navigationPromise;
+};
+
+window.initNavigation();

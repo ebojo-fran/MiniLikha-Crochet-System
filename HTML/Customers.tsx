@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Customer, Transaction } from '../types';
 import Modal from '../components/Modal';
+import { mountNavigation } from './navigationClient';
 
 interface Props {
   customers: Customer[];
@@ -8,13 +9,17 @@ interface Props {
 }
 
 export default function Customers({ customers, transactions }: Props) {
+  useEffect(() => {
+    mountNavigation('customer-management').catch(error => console.error(error));
+  }, []);
+
   const [selected, setSelected] = useState<Customer | null>(null);
   const orders = selected
     ? transactions.filter(t => t.customerName === selected.name).sort((a, b) => b.date.localeCompare(a.date))
     : [];
 
   return (
-    <div className="p-6 space-y-5">
+    <main id="main" className="p-6 space-y-5">
       <div>
         <h1 className="text-xl font-semibold text-gray-900">Customer Management</h1>
         <p className="text-sm text-gray-400">Customer directory and purchase overview</p>
@@ -104,6 +109,6 @@ export default function Customers({ customers, transactions }: Props) {
           </div>
         </Modal>
       )}
-    </div>
+    </main>
   );
 }
