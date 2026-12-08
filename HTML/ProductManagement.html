@@ -175,23 +175,12 @@
                                 <label class="form-check-label" for="customizable">Customizable</label>
                             </div>
 
-                            <!-- Color Variations: label on the left, link on the right -->
-                            <div class="color-header">
-                                <span class="section-label">Color Variations</span>
-                                <a href="#" class="add-link" id="add-color-link">Add New Color</a>
-                            </div>
-
-                            <!-- Color checkboxes are created by ProductManagement.js (three per row).
-                                 "Add New Color" adds extra fields into #color-list and shows the + button. -->
-                            <div class="color-box" id="color-box">
-                                <div class="color-list" id="color-list"></div>
-                                <button type="button" class="btn add-color-btn" id="add-color-field"
-                                        aria-label="Add another color" hidden>
-                                    <i class="bi bi-plus-lg"></i>
+                            <div class="variation-header">
+                                <span class="section-label">Variations</span>
+                                <button type="button" class="add-link" id="add-variation">
+                                    Add Variation
                                 </button>
                             </div>
-
-                            <!-- One card (image, name, quantity) appears here for every checked color -->
                             <div class="variation-list" id="variation-list"></div>
 
                             <!-- Status -->
@@ -209,9 +198,15 @@
 
                         </div>
 
-                        <!-- ===== MATERIALS TAB (placeholder) ===== -->
+                        <!-- ===== MATERIALS TAB ===== -->
                         <div class="tab-pane fade" id="materials-pane" role="tabpanel">
-                            <p class="text-muted pt-3">Materials form goes here.</p>
+                            <div class="material-header">
+                                <span class="section-label">Raw Materials</span>
+                            </div>
+                            <div class="material-options" id="material-options">
+                                <p class="text-muted mb-0">Loading raw materials...</p>
+                            </div>
+                            <div class="material-requirements" id="material-requirements"></div>
                         </div>
 
                     </div>

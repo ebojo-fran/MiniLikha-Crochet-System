@@ -15,15 +15,6 @@ const PRODUCT_IMAGE_EXTENSIONS = new Map([
     ["image/gif", "gif"]
 ]);
 
-// Colors listed in the Color Variations box (three per row)
-const PRESET_COLORS = [
-    "Pink", "Red", "Orange",
-    "Yellow", "Green", "Blue",
-    "Light Blue", "Purple", "Brown",
-    "Black", "White", "Grey",
-    "Default"
-];
-
 const PRODUCT_FIELDS = [
     "product_id",
     "product_sku",
@@ -56,10 +47,32 @@ const addCategoryLink = document.getElementById("add-category-link");
 const newCategoryRow = document.getElementById("new-category-row");
 const newCategoryInput = document.getElementById("new-category-input");
 const confirmCategoryBtn = document.getElementById("confirm-category");
-const addColorLink = document.getElementById("add-color-link");
-const colorList = document.getElementById("color-list");
-const addColorFieldBtn = document.getElementById("add-color-field");
+const addVariationBtn = document.getElementById("add-variation");
 const variationList = document.getElementById("variation-list");
+const materialOptions = document.getElementById("material-options");
+const materialRequirements = document.getElementById("material-requirements");
+const addMaterialLink = document.getElementById("add-material-link");
+const newMaterialRow = document.getElementById("new-material-row");
+const newMaterialInput = document.getElementById("new-material-input");
+const confirmMaterialBtn = document.getElementById("confirm-material");
+const cancelNewMaterialBtn = document.getElementById("cancel-new-material");
+const materialSkuInput = document.getElementById("material-sku");
+const materialCategorySelect = document.getElementById("material-category");
+const materialSupplierSelect = document.getElementById("material-supplier");
+const materialPriceInput = document.getElementById("material-price");
+const materialImageInput = document.getElementById("material-image-input");
+const materialImageUpload = document.getElementById("material-image-upload");
+const materialImagePreview = document.getElementById("material-image-preview");
+const addMaterialCategoryLink = document.getElementById("add-material-category-link");
+const newMaterialCategoryRow = document.getElementById("new-material-category-row");
+const newMaterialCategoryInput = document.getElementById("new-material-category-input");
+const confirmMaterialCategoryBtn = document.getElementById("confirm-material-category");
+const addMaterialColorLink = document.getElementById("add-material-color-link");
+const newMaterialColorRow = document.getElementById("new-material-color-row");
+const newMaterialColorInput = document.getElementById("new-material-color-input");
+const confirmMaterialColorBtn = document.getElementById("confirm-material-color");
+const materialColorOptions = document.getElementById("material-color-options");
+const materialColorVariationFields = document.getElementById("material-color-variation-fields");
 const viewDialog = document.getElementById("view-dialog");
 const viewBody = document.getElementById("view-body");
 const deleteDialog = document.getElementById("delete-dialog");
@@ -74,6 +87,13 @@ let editingProduct = null;       // the product being edited (null = adding a ne
 let productPendingDelete = null; // the product waiting for delete confirmation
 let menuProduct = null;          // the product whose kebab menu is open
 let menuButton = null;
+let rawMaterials = [];
+const materialRequirementValues = new Map();
+let materialColors = [
+    "Pink", "Red", "Orange", "Yellow", "Green", "Blue",
+    "Light Blue", "Purple", "Brown", "Default", "White", "Grey"
+];
+const materialColorFieldValues = new Map();
 
 function showMessage(element, message, isSuccess) {
     element.textContent = message;
@@ -247,9 +267,696 @@ async function requestProducts() {
     return rows;
 }
 
+async function requestRawMaterials() {
+    const url = new URL("raw_materials", SUPABASE_REST_URL);
+    url.searchParams.set("select", "*");
+    url.searchParams.set("order", "id.asc");
+
+    const response = await fetch(url, {
+        headers: {
+            ...getApiHeaders(),
+            Accept: "application/json"
+        }
+    });
+
+    if (!response.ok) {
+        throw await getResponseError(response);
+    }
+
+    const rows = await response.json();
+    if (!Array.isArray(rows)) {
+        throw new Error("Supabase returned an unexpected raw-material list.");
+    }
+    return rows;
+}
+
+async function insertRawMaterial(payload) {
+    let attemptPayload = { ...payload };
+
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+        const url = new URL("raw_materials", SUPABASE_REST_URL);
+        url.searchParams.set("select", "*");
+
+        const response = await fetch(url, {
+            method: "POST",
+            headers: {
+                ...getApiHeaders(),
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Prefer: "return=representation"
+            },
+            body: JSON.stringify(attemptPayload)
+        });
+
+        if (response.ok) {
+            const rows = await response.json();
+            if (!Array.isArray(rows) || rows.length === 0) {
+                throw new Error("Supabase did not return the saved raw material.");
+            }
+            return rows[0];
+        }
+
+        const body = await response.text();
+        let detail = body;
+        try {
+            const parsed = JSON.parse(body);
+            detail = parsed.message || parsed.error_description || body;
+        } catch (error) {
+            // Use the raw response body.
+        }
+
+        const missingColumn = detail.match(/Could not find the '([^']+)' column/i);
+        if (missingColumn) {
+            delete attemptPayload[missingColumn[1]];
+            continue;
+        }
+
+        throw new Error("Supabase returned " + response.status + ": " + detail);
+    }
+
+    throw new Error("Supabase rejected too many raw-material fields.");
+}
+
+function getRawMaterialName(row, index) {
+    const names = ["name", "material_name", "raw_material_name", "item_name", "material_sku"];
+    for (const field of names) {
+        if (row[field] !== null && row[field] !== undefined && String(row[field]).trim()) {
+            return String(row[field]).trim();
+        }
+    }
+    return "Raw Material " + (index + 1);
+}
+
+function getRawMaterialId(row, name, index) {
+    const ids = ["id", "raw_material_id", "material_id", "material_sku"];
+    for (const field of ids) {
+        if (row[field] !== null && row[field] !== undefined) {
+            return String(row[field]);
+        }
+    }
+    return name + "-" + index;
+}
+
+function resetNewMaterialRow() {
+    if (newMaterialRow) newMaterialRow.hidden = true;
+    if (materialOptions) materialOptions.hidden = false;
+    if (newMaterialColorRow) newMaterialColorRow.hidden = true;
+    if (newMaterialColorInput) newMaterialColorInput.value = "";
+    if (materialColorOptions) {
+        materialColorOptions.querySelectorAll('input[type="checkbox"]').forEach(function (checkbox) {
+            checkbox.checked = false;
+        });
+    }
+    materialRequirementValues.clear();
+    if (materialRequirements) materialRequirements.replaceChildren();
+    if (newMaterialInput) newMaterialInput.value = "";
+    if (materialSkuInput) materialSkuInput.value = "";
+    if (materialCategorySelect) materialCategorySelect.value = "";
+    if (materialSupplierSelect) materialSupplierSelect.value = "";
+    if (materialPriceInput) materialPriceInput.value = "0";
+    if (newMaterialCategoryRow) newMaterialCategoryRow.hidden = true;
+    if (newMaterialCategoryInput) newMaterialCategoryInput.value = "";
+    materialColorFieldValues.clear();
+    if (materialColorVariationFields) materialColorVariationFields.replaceChildren();
+    if (materialImageInput) materialImageInput.value = "";
+    if (materialImagePreview) {
+        materialImagePreview.removeAttribute("src");
+        materialImagePreview.hidden = true;
+    }
+    if (materialImageUpload) materialImageUpload.classList.remove("has-image");
+}
+
+async function addNewMaterial() {
+    const name = newMaterialInput.value.trim();
+    if (!name) {
+        newMaterialInput.focus();
+        return;
+    }
+
+    const existing = rawMaterials.find(function (material) {
+        return material.name.toLowerCase() === name.toLowerCase();
+    });
+
+    if (existing) {
+        const checkbox = Array.from(materialOptions.querySelectorAll('input[type="checkbox"]'))
+            .find(function (input) { return input.value === existing.id; });
+        if (checkbox) {
+            checkbox.checked = true;
+            syncMaterialRequirements();
+        }
+        resetNewMaterialRow();
+        return;
+    }
+
+    const selectedColors = getSelectedMaterialColors();
+    const colors = selectedColors.length > 0 ? selectedColors : ["Default"];
+    const variations = colors.map(function (color) {
+        const values = materialColorFieldValues.get(color) || {
+            stock: "0",
+            reorder: "0",
+            unit: ""
+        };
+        const stock = Number(values.stock);
+        return {
+            id: color,
+            name: color,
+            stock: Number.isFinite(stock) ? stock : 0,
+            quantity: Number.isFinite(stock) ? stock : 0,
+            variation_quantity: Number.isFinite(stock) ? stock : 0,
+            unit: values.unit || ""
+        };
+    });
+    const totalStock = variations.reduce(function (sum, variation) {
+        return sum + variation.variation_quantity;
+    }, 0);
+
+    const payload = {
+        name: name,
+        material_name: name,
+        category: materialCategorySelect.value,
+        supplier: materialSupplierSelect.value,
+        price: Number(materialPriceInput.value) || 0,
+        reorder_level: variations.length === 1
+            ? Number(materialColorFieldValues.get(colors[0])?.reorder) || 0
+            : 0,
+        unit: variations.length === 1
+            ? (materialColorFieldValues.get(colors[0])?.unit || "")
+            : "",
+        variation_name: colors.join(", "),
+        variation_quantity: totalStock,
+        quantity: totalStock,
+        variations: variations
+    };
+
+    confirmMaterialBtn.disabled = true;
+    confirmMaterialBtn.textContent = "Saving...";
+    try {
+        await insertRawMaterial(payload);
+        await loadRawMaterials();
+        const saved = rawMaterials.find(function (material) {
+            return material.name.toLowerCase() === name.toLowerCase();
+        });
+        if (saved) {
+            const checkbox = Array.from(materialOptions.querySelectorAll('input[type="checkbox"]'))
+                .find(function (input) { return input.value === saved.id; });
+            if (checkbox) {
+                checkbox.checked = true;
+                syncMaterialRequirements();
+            }
+        }
+        showMessage(formMessage, "Raw material saved successfully.", true);
+    } catch (error) {
+        showMessage(formMessage, error.message, false);
+        return;
+    } finally {
+        confirmMaterialBtn.disabled = false;
+        confirmMaterialBtn.textContent = "Add Material";
+    }
+
+    resetNewMaterialRow();
+}
+
+if (addMaterialLink) addMaterialLink.addEventListener("click", function () {
+    newMaterialRow.hidden = false;
+    materialOptions.hidden = true;
+    newMaterialInput.focus();
+});
+
+if (confirmMaterialBtn) confirmMaterialBtn.addEventListener("click", addNewMaterial);
+if (cancelNewMaterialBtn) cancelNewMaterialBtn.addEventListener("click", resetNewMaterialRow);
+
+if (newMaterialInput) newMaterialInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+        event.preventDefault();
+        addNewMaterial();
+    }
+});
+
+if (addMaterialCategoryLink) addMaterialCategoryLink.addEventListener("click", function (event) {
+    event.preventDefault();
+    newMaterialCategoryRow.hidden = false;
+    newMaterialCategoryInput.focus();
+});
+
+function addMaterialCategory() {
+    const name = newMaterialCategoryInput.value.trim();
+    if (!name) {
+        newMaterialCategoryInput.focus();
+        return;
+    }
+
+    const existing = Array.from(materialCategorySelect.options).find(function (option) {
+        return option.value.toLowerCase() === name.toLowerCase();
+    });
+
+    if (existing) {
+        materialCategorySelect.value = existing.value;
+    } else {
+        const option = document.createElement("option");
+        option.value = name;
+        option.textContent = name;
+        materialCategorySelect.appendChild(option);
+        materialCategorySelect.value = name;
+    }
+
+    newMaterialCategoryRow.hidden = true;
+    newMaterialCategoryInput.value = "";
+}
+
+if (confirmMaterialCategoryBtn) confirmMaterialCategoryBtn.addEventListener("click", addMaterialCategory);
+
+if (newMaterialCategoryInput) newMaterialCategoryInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+        event.preventDefault();
+        addMaterialCategory();
+    }
+});
+
+function renderMaterialColors() {
+    if (!materialColorOptions) return;
+    materialColorOptions.replaceChildren();
+
+    materialColors.forEach(function (color, index) {
+        const label = document.createElement("label");
+        label.className = "material-color-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "form-check-input";
+        checkbox.name = "materialColors";
+        checkbox.value = color;
+        checkbox.id = "material-color-" + index;
+        checkbox.addEventListener("change", syncMaterialColorFields);
+
+        const text = document.createElement("span");
+        text.textContent = color;
+
+        label.htmlFor = checkbox.id;
+        label.append(checkbox, text);
+        materialColorOptions.appendChild(label);
+    });
+}
+
+function renderMaterialColorFields(color) {
+    const saved = materialColorFieldValues.get(color) || {
+        stock: "0",
+        reorder: "0",
+        unit: ""
+    };
+
+    const row = document.createElement("div");
+    row.className = "material-color-fields";
+    row.dataset.color = color;
+
+    const name = document.createElement("span");
+    name.className = "material-color-name";
+    name.textContent = color;
+
+    const fieldNames = [
+        { key: "stock", label: "Stock", type: "number", value: saved.stock, placeholder: "0" },
+        { key: "reorder", label: "Re-Order Level", type: "number", value: saved.reorder, placeholder: "0" },
+        { key: "unit", label: "Unit", type: "text", value: saved.unit, placeholder: "e.g. pcs" }
+    ];
+
+    row.appendChild(name);
+
+    fieldNames.forEach(function (fieldInfo, fieldIndex) {
+        const field = document.createElement("div");
+        field.className = "form-group";
+
+        const label = document.createElement("label");
+        label.className = "form-label";
+        label.textContent = fieldInfo.label;
+        label.htmlFor = "material-" + fieldInfo.key + "-" + color.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + fieldIndex;
+
+        const input = document.createElement("input");
+        input.type = fieldInfo.type;
+        input.className = "form-control";
+        input.id = label.htmlFor;
+        input.value = fieldInfo.value;
+        input.placeholder = fieldInfo.placeholder;
+        if (fieldInfo.type === "number") {
+            input.min = "0";
+            input.step = "1";
+        } else {
+            input.maxLength = 20;
+        }
+
+        input.addEventListener("input", function () {
+            const current = materialColorFieldValues.get(color) || {
+                stock: "0",
+                reorder: "0",
+                unit: ""
+            };
+            current[fieldInfo.key] = input.value;
+            materialColorFieldValues.set(color, current);
+        });
+
+        field.append(label, input);
+        row.appendChild(field);
+    });
+
+    materialColorVariationFields.appendChild(row);
+}
+
+function syncMaterialColorFields() {
+    const selectedColors = new Set(
+        Array.from(materialColorOptions.querySelectorAll('input[type="checkbox"]:checked'))
+            .map(function (checkbox) { return checkbox.value; })
+    );
+
+    Array.from(materialColorVariationFields.children).forEach(function (row) {
+        if (!selectedColors.has(row.dataset.color)) {
+            row.remove();
+        }
+    });
+
+    selectedColors.forEach(function (color) {
+        const exists = materialColorVariationFields.querySelector(
+            '[data-color="' + CSS.escape(color) + '"]'
+        );
+        if (!exists) {
+            renderMaterialColorFields(color);
+        }
+    });
+
+    syncMaterialRequirementColorOptions();
+}
+
+function syncMaterialRequirementColorOptions() {
+    const colors = getSelectedMaterialColors();
+    materialRequirements.querySelectorAll(".material-requirement-card").forEach(function (card) {
+        const select = card.querySelector(".material-requirement-color");
+        if (!select) {
+            return;
+        }
+
+        const currentValue = select.value;
+        select.replaceChildren();
+        const placeholder = document.createElement("option");
+        placeholder.value = "";
+        placeholder.textContent = "Select Color";
+        placeholder.disabled = true;
+        select.appendChild(placeholder);
+        colors.forEach(function (color) {
+            const option = document.createElement("option");
+            option.value = color;
+            option.textContent = color;
+            select.appendChild(option);
+        });
+        if (colors.includes(currentValue)) {
+            select.value = currentValue;
+        } else {
+            select.value = "";
+        }
+    });
+}
+
+function addMaterialColor() {
+    const color = newMaterialColorInput.value.trim();
+    if (!color) {
+        newMaterialColorInput.focus();
+        return;
+    }
+
+    if (!materialColors.some(function (item) {
+        return item.toLowerCase() === color.toLowerCase();
+    })) {
+        materialColors.push(color);
+        renderMaterialColors();
+    }
+
+    const existingCheckbox = Array.from(materialColorOptions.querySelectorAll('input[type="checkbox"]'))
+        .find(function (checkbox) {
+            return checkbox.value.toLowerCase() === color.toLowerCase();
+        });
+    if (existingCheckbox) {
+        existingCheckbox.checked = true;
+        syncMaterialColorFields();
+    }
+
+    newMaterialColorRow.hidden = true;
+    newMaterialColorInput.value = "";
+}
+
+if (addMaterialColorLink) addMaterialColorLink.addEventListener("click", function () {
+    newMaterialColorRow.hidden = false;
+    newMaterialColorInput.focus();
+});
+
+if (confirmMaterialColorBtn) confirmMaterialColorBtn.addEventListener("click", addMaterialColor);
+
+if (newMaterialColorInput) newMaterialColorInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+        event.preventDefault();
+        addMaterialColor();
+    }
+});
+
+renderMaterialColors();
+
+if (materialImageInput) materialImageInput.addEventListener("change", function () {
+    const file = materialImageInput.files[0];
+    if (!file) {
+        materialImagePreview.removeAttribute("src");
+        materialImagePreview.hidden = true;
+        materialImageUpload.classList.remove("has-image");
+        return;
+    }
+
+    try {
+        validateProductImage(file);
+    } catch (error) {
+        materialImageInput.value = "";
+        showMessage(formMessage, error.message, false);
+        return;
+    }
+
+    materialImagePreview.src = URL.createObjectURL(file);
+    materialImagePreview.hidden = false;
+    materialImageUpload.classList.add("has-image");
+});
+
+function getSelectedMaterialColors() {
+    return Array.from(materialColorOptions.querySelectorAll('input[type="checkbox"]:checked'))
+        .map(function (checkbox) { return checkbox.value; });
+}
+
+function renderMaterialRequirement(material) {
+    const saved = materialRequirementValues.get(material.id) || { quantity: 0, unit: material.unit || "", color: "" };
+
+    const card = document.createElement("div");
+    card.className = "material-requirement-card";
+    card.dataset.materialId = material.id;
+
+    const colorSelect = document.createElement("select");
+    colorSelect.className = "material-requirement-color";
+    colorSelect.setAttribute("aria-label", "Select color for " + material.name);
+
+    const colorPlaceholder = document.createElement("option");
+    colorPlaceholder.value = "";
+    colorPlaceholder.textContent = "Select Color";
+    colorPlaceholder.disabled = true;
+    colorSelect.appendChild(colorPlaceholder);
+
+    getSelectedMaterialColors().forEach(function (color) {
+        const option = document.createElement("option");
+        option.value = color;
+        option.textContent = color;
+        colorSelect.appendChild(option);
+    });
+    if (saved.color) {
+        colorSelect.value = saved.color;
+    }
+
+    const name = document.createElement("span");
+    name.className = "material-requirement-name";
+    name.textContent = material.name;
+
+    const fields = document.createElement("div");
+    fields.className = "material-requirement-fields";
+
+    const quantityField = document.createElement("div");
+    quantityField.className = "material-requirement-field";
+    const quantityLabel = document.createElement("label");
+    quantityLabel.textContent = "Quantity";
+    quantityLabel.htmlFor = "material-required-quantity-" + material.id.replace(/[^a-zA-Z0-9_-]/g, "-");
+    const quantityInput = document.createElement("input");
+    quantityInput.type = "number";
+    quantityInput.id = quantityLabel.htmlFor;
+    quantityInput.min = "0";
+    quantityInput.step = "1";
+    quantityInput.value = String(saved.quantity);
+
+    const unitField = document.createElement("div");
+    unitField.className = "material-requirement-field";
+    const unitLabel = document.createElement("label");
+    unitLabel.textContent = "Unit";
+    unitLabel.htmlFor = "material-required-unit-" + material.id.replace(/[^a-zA-Z0-9_-]/g, "-");
+    const unitInput = document.createElement("input");
+    unitInput.type = "text";
+    unitInput.id = unitLabel.htmlFor;
+    unitInput.placeholder = "Unit";
+    unitInput.maxLength = 20;
+    unitInput.value = saved.unit;
+
+    colorSelect.addEventListener("change", function () {
+        const current = materialRequirementValues.get(material.id) || { quantity: quantityInput.value, unit: unitInput.value, color: "" };
+        current.color = colorSelect.value;
+        materialRequirementValues.set(material.id, current);
+    });
+    quantityInput.addEventListener("input", function () {
+        const current = materialRequirementValues.get(material.id) || { quantity: 0, unit: unitInput.value, color: colorSelect.value };
+        current.quantity = quantityInput.value;
+        materialRequirementValues.set(material.id, current);
+    });
+    unitInput.addEventListener("input", function () {
+        const current = materialRequirementValues.get(material.id) || { quantity: quantityInput.value, unit: "", color: colorSelect.value };
+        current.unit = unitInput.value;
+        materialRequirementValues.set(material.id, current);
+    });
+
+    quantityField.append(quantityLabel, quantityInput);
+    unitField.append(unitLabel, unitInput);
+    fields.append(quantityField, unitField);
+    card.append(colorSelect, name, fields);
+    materialRequirements.appendChild(card);
+}
+
+function syncMaterialRequirements() {
+    const selectedIds = new Set(
+        Array.from(materialOptions.querySelectorAll('input[type="checkbox"]:checked'))
+            .map(function (checkbox) { return checkbox.value; })
+    );
+
+    Array.from(materialRequirements.children).forEach(function (card) {
+        if (!selectedIds.has(card.dataset.materialId)) {
+            card.remove();
+        }
+    });
+
+    rawMaterials.forEach(function (material) {
+        if (selectedIds.has(material.id)) {
+            const exists = materialRequirements.querySelector(
+                '[data-material-id="' + CSS.escape(material.id) + '"]'
+            );
+            if (!exists) {
+                renderMaterialRequirement(material);
+            }
+        }
+    });
+}
+
+function renderRawMaterials() {
+    materialOptions.replaceChildren();
+
+    if (rawMaterials.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "text-muted mb-0";
+        empty.textContent = "No raw materials available.";
+        materialOptions.appendChild(empty);
+        return;
+    }
+
+    rawMaterials.forEach(function (material) {
+        const label = document.createElement("label");
+        label.className = "material-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "form-check-input";
+        checkbox.name = "rawMaterials";
+        checkbox.value = material.id;
+        checkbox.id = "raw-material-" + material.id.replace(/[^a-zA-Z0-9_-]/g, "-");
+        checkbox.addEventListener("change", syncMaterialRequirements);
+
+        const text = document.createElement("span");
+        text.textContent = material.name;
+
+        label.htmlFor = checkbox.id;
+        label.append(checkbox, text);
+        materialOptions.appendChild(label);
+    });
+}
+
+async function loadRawMaterials() {
+    materialOptions.textContent = "Loading raw materials...";
+    try {
+        const rows = await requestRawMaterials();
+        rawMaterials = rows.map(function (row, index) {
+            const name = getRawMaterialName(row, index);
+            const unitField = ["unit", "material_unit", "unit_of_measure"].find(function (field) {
+                return row[field] !== null && row[field] !== undefined && String(row[field]).trim();
+            });
+            return {
+                id: getRawMaterialId(row, name, index),
+                name: name,
+                unit: unitField ? String(row[unitField]).trim() : ""
+            };
+        });
+        renderRawMaterials();
+    } catch (error) {
+        rawMaterials = [];
+        materialOptions.replaceChildren();
+        const failed = document.createElement("p");
+        failed.className = "text-danger mb-0";
+        failed.textContent = "Couldn't load raw materials.";
+        materialOptions.appendChild(failed);
+        console.error(error);
+    }
+}
+
 async function syncFinishedGoods(productId, variationRows) {
+    const payload = variationRows.map(function (item) {
+        const row = {
+            product_id: productId,
+            variation_name: item.name,
+            variation_quantity: item.quantity,
+            variation_image: item.image || null
+        };
+        if (item.id !== null && item.id !== undefined) {
+            row.id = item.id;
+        }
+        return row;
+    });
+
+    let savedVariations = [];
+    if (payload.length > 0) {
+        const upsertUrl = new URL(FINISHED_GOODS_TABLE, SUPABASE_REST_URL);
+        upsertUrl.searchParams.set("on_conflict", "id");
+
+        const upsertResponse = await fetch(upsertUrl, {
+            method: "POST",
+            headers: {
+                ...getApiHeaders(),
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Prefer: "resolution=merge-duplicates,return=representation"
+            },
+            body: JSON.stringify(payload)
+        });
+
+        if (!upsertResponse.ok) {
+            throw await getResponseError(upsertResponse);
+        }
+
+        savedVariations = await upsertResponse.json();
+        if (!Array.isArray(savedVariations) || savedVariations.length !== payload.length) {
+            throw new Error("Supabase did not return all saved finished-good variations. Check the finished_goods select policy.");
+        }
+    }
+
     const deleteUrl = new URL(FINISHED_GOODS_TABLE, SUPABASE_REST_URL);
     deleteUrl.searchParams.set("product_id", "eq." + productId);
+    if (savedVariations.length > 0) {
+        const savedIds = savedVariations.map(function (variation) {
+            if (variation.id === null || variation.id === undefined) {
+                throw new Error("Supabase did not return an ID for a saved finished-good variation.");
+            }
+            return String(variation.id);
+        });
+        deleteUrl.searchParams.set("id", "not.in.(" + savedIds.join(",") + ")");
+    }
 
     const deleteResponse = await fetch(deleteUrl, {
         method: "DELETE",
@@ -263,37 +970,7 @@ async function syncFinishedGoods(productId, variationRows) {
         throw await getResponseError(deleteResponse);
     }
 
-    if (!variationRows.length) {
-        return [];
-    }
-
-    const insertUrl = new URL(FINISHED_GOODS_TABLE, SUPABASE_REST_URL);
-    const payload = variationRows.map(function (item) {
-        return {
-            product_id: productId,
-            variation_name: item.color,
-            variation_quantity: item.quantity,
-            variation_image: item.image || null
-        };
-    });
-
-    const insertResponse = await fetch(insertUrl, {
-        method: "POST",
-        headers: {
-            ...getApiHeaders(),
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            Prefer: "return=representation"
-        },
-        body: JSON.stringify(payload)
-    });
-
-    if (!insertResponse.ok) {
-        throw await getResponseError(insertResponse);
-    }
-
-    const savedVariations = await insertResponse.json();
-    return Array.isArray(savedVariations) ? savedVariations : [];
+    return savedVariations;
 }
 
 /* ===== Categories ===== */
@@ -432,8 +1109,8 @@ function renderProducts() {
         addCell(row, product.product_category);
         const variations = getProductVariations(product);
         const variationsLabel = variations.length
-            ? variations.map(function (v) { return v.color; }).join(", ")
-            : (product.product_variations || "-");
+            ? variations.map(function (variation) { return variation.name; }).join(", ")
+            : "-";
         addCell(row, variationsLabel, "variation");
         addCell(row, product.customizable ? "Yes" : "No");
         addCell(row, formatPrice(product.product_price), "price");
@@ -470,20 +1147,10 @@ function findProduct(id) {
     }) || null;
 }
 
-/* ===== Color variations (checkbox + image + quantity per color) ===== */
+/* ===== Product variations ===== */
 
-const colorEntries = [];
-let colorSequence = 0;
-
-function getEntryName(entry) {
-    return entry.nameInput ? entry.nameInput.value.trim() : entry.presetName;
-}
-
-// Shows or hides the card under the box and keeps its title in sync
-function syncVariationCard(entry) {
-    entry.card.hidden = !entry.checkbox.checked;
-    entry.cardName.textContent = getEntryName(entry) || "New color";
-}
+const variationEntries = [];
+let variationSequence = 0;
 
 function showEntryPreview(entry) {
     const url = entry.previewUrl || entry.existingImage;
@@ -498,60 +1165,60 @@ function showEntryPreview(entry) {
     }
 }
 
-function clearEntryImage(entry) {
-    if (entry.previewUrl) {
-        URL.revokeObjectURL(entry.previewUrl);
-        entry.previewUrl = null;
-    }
-    entry.fileInput.value = "";
-    entry.existingImage = null;
-    showEntryPreview(entry);
-}
+function createVariationEntry(variation) {
+    variationSequence += 1;
+    const sequence = variationSequence;
+    const row = document.createElement("div");
+    row.className = "variation-form-row";
 
-function createColorEntry(presetName, isCustom) {
-    colorSequence += 1;
-    const sequence = colorSequence;
+    const nameField = document.createElement("div");
+    nameField.className = "variation-field";
+    const nameLabel = document.createElement("label");
+    nameLabel.className = "visually-hidden";
+    nameLabel.htmlFor = "variation-name-" + sequence;
+    nameLabel.textContent = "Variation";
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.className = "variation-name-input";
+    nameInput.id = nameLabel.htmlFor;
+    nameInput.placeholder = "Variation name";
+    nameInput.maxLength = 50;
+    nameInput.autocomplete = "off";
+    nameInput.value = variation && variation.name ? variation.name : "";
+    nameField.append(nameLabel, nameInput);
 
-    /* --- the checkbox cell inside the gray box --- */
-    const item = document.createElement("div");
-    item.className = "color-item";
-
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.className = "form-check-input color-check";
-    checkbox.id = "color-check-" + sequence;
-    item.appendChild(checkbox);
-
-    let nameInput = null;
-    if (isCustom) {
-        nameInput = document.createElement("input");
-        nameInput.type = "text";
-        nameInput.className = "color-input";
-        nameInput.placeholder = "Color";
-        nameInput.maxLength = 30;
-        nameInput.autocomplete = "off";
-        nameInput.setAttribute("aria-label", "Color name");
-        item.appendChild(nameInput);
-    } else {
-        const label = document.createElement("label");
-        label.className = "form-check-label";
-        label.htmlFor = checkbox.id;
-        label.textContent = presetName;
-        item.appendChild(label);
-    }
-
-    /* --- the card under the box (image upload + name + quantity) --- */
-    const card = document.createElement("div");
-    card.className = "variation-card";
-    card.hidden = true;
+    const quantityField = document.createElement("div");
+    quantityField.className = "variation-field quantity-field";
+    const quantityLabel = document.createElement("label");
+    quantityLabel.className = "form-label";
+    quantityLabel.htmlFor = "variation-quantity-" + sequence;
+    quantityLabel.textContent = "Quantity";
+    const quantityInput = document.createElement("input");
+    quantityInput.type = "number";
+    quantityInput.className = "form-control";
+    quantityInput.id = quantityLabel.htmlFor;
+    quantityInput.min = "0";
+    quantityInput.step = "1";
+    quantityInput.value = variation && variation.quantity !== undefined
+        ? String(variation.quantity)
+        : "0";
+    quantityField.append(quantityLabel, quantityInput);
 
     const upload = document.createElement("label");
-    upload.className = "upload-box";
+    upload.className = "upload-box variation-image";
     upload.title = "Choose image";
+    upload.setAttribute("aria-label", "Choose variation image");
+    const imageField = document.createElement("div");
+    imageField.className = "variation-field variation-image-field";
+    const imageLabel = document.createElement("span");
+    imageLabel.className = "visually-hidden";
+    imageLabel.textContent = "Image";
+    imageField.appendChild(imageLabel);
 
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.className = "visually-hidden";
+    fileInput.id = "variation-image-" + sequence;
     fileInput.accept = "image/png,image/jpeg,image/webp,image/gif";
 
     const preview = document.createElement("img");
@@ -567,58 +1234,26 @@ function createColorEntry(presetName, isCustom) {
     upload.appendChild(fileInput);
     upload.appendChild(preview);
     upload.appendChild(placeholder);
+    imageField.appendChild(upload);
 
-    const cardName = document.createElement("span");
-    cardName.className = "variation-name";
-
-    const quantityWrap = document.createElement("div");
-    quantityWrap.className = "variation-qty";
-    const quantityLabel = document.createElement("label");
-    quantityLabel.htmlFor = "variation-qty-" + sequence;
-    quantityLabel.textContent = "Quantity";
-    const quantityInput = document.createElement("input");
-    quantityInput.type = "number";
-    quantityInput.id = "variation-qty-" + sequence;
-    quantityInput.min = "0";
-    quantityInput.step = "1";
-    quantityInput.value = "0";
-    quantityWrap.appendChild(quantityLabel);
-    quantityWrap.appendChild(quantityInput);
-
-    card.appendChild(upload);
-    card.appendChild(cardName);
-    card.appendChild(quantityWrap);
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "btn remove-variation-btn";
+    removeButton.setAttribute("aria-label", "Remove variation");
+    removeButton.title = "Remove variation";
+    removeButton.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
 
     const entry = {
-        item: item,
-        checkbox: checkbox,
+        id: variation && variation.id !== undefined ? variation.id : null,
+        row: row,
         nameInput: nameInput,
-        presetName: presetName,
-        card: card,
-        cardName: cardName,
         upload: upload,
         fileInput: fileInput,
         preview: preview,
         quantityInput: quantityInput,
-        existingImage: null,   // image already saved (edit mode)
-        previewUrl: null       // temporary preview of a newly chosen file
+        existingImage: variation && variation.image ? variation.image : null,
+        previewUrl: null
     };
-
-    checkbox.addEventListener("change", function () {
-        syncVariationCard(entry);
-    });
-
-    if (nameInput) {
-        nameInput.addEventListener("input", function () {
-            syncVariationCard(entry);
-        });
-        nameInput.addEventListener("keydown", function (event) {
-            if (event.key === "Enter") {
-                event.preventDefault();
-                addCustomColor();
-            }
-        });
-    }
 
     fileInput.addEventListener("change", function () {
         const file = fileInput.files[0];
@@ -644,73 +1279,74 @@ function createColorEntry(presetName, isCustom) {
         showEntryPreview(entry);
     });
 
-    syncVariationCard(entry);
-    colorEntries.push(entry);
-    colorList.appendChild(item);
-    variationList.appendChild(card);
+    removeButton.addEventListener("click", function () {
+        removeVariationEntry(entry);
+    });
+
+    row.append(imageField, nameField, quantityField, removeButton);
+    variationEntries.push(entry);
+    variationList.appendChild(row);
+    showEntryPreview(entry);
     return entry;
 }
 
-function addCustomColor() {
-    const last = colorEntries[colorEntries.length - 1];
-    if (last && last.nameInput && !last.nameInput.value.trim()) {
-        last.nameInput.focus();   // don't stack up empty fields
-        return;
+function removeVariationEntry(entry) {
+    if (entry.previewUrl) {
+        URL.revokeObjectURL(entry.previewUrl);
     }
-
-    const entry = createColorEntry("", true);
-    entry.nameInput.focus();
+    const index = variationEntries.indexOf(entry);
+    if (index >= 0) {
+        variationEntries.splice(index, 1);
+    }
+    entry.row.remove();
 }
 
-// Back to the starting state: nothing checked, custom colors removed
-function resetColors() {
-    while (colorEntries.length && colorEntries[colorEntries.length - 1].nameInput) {
-        const entry = colorEntries.pop();
-        clearEntryImage(entry);
-        entry.item.remove();
-        entry.card.remove();
-    }
-
-    colorEntries.forEach(function (entry) {
-        entry.checkbox.checked = false;
-        entry.quantityInput.value = "0";
-        clearEntryImage(entry);
-        syncVariationCard(entry);
+function clearVariations() {
+    variationEntries.forEach(function (entry) {
+        if (entry.previewUrl) {
+            URL.revokeObjectURL(entry.previewUrl);
+        }
     });
-
-    addColorFieldBtn.hidden = true;
+    variationEntries.splice(0, variationEntries.length);
+    variationList.replaceChildren();
 }
 
-// What the admin checked: [{ color, quantity, file, existingImage }]
+function resetVariations() {
+    clearVariations();
+    createVariationEntry();
+}
+
 function collectVariations() {
     const result = [];
     const seen = new Set();
 
-    colorEntries.forEach(function (entry) {
-        if (!entry.checkbox.checked) {
+    variationEntries.forEach(function (entry) {
+        const name = entry.nameInput.value.trim();
+        const file = entry.fileInput.files[0] || null;
+        const quantityValue = entry.quantityInput.value.trim();
+        if (!name && !file && !entry.existingImage && (!quantityValue || quantityValue === "0")) {
             return;
         }
-
-        const color = getEntryName(entry);
-        if (!color) {
-            throw new Error("Enter a name for the new color, or uncheck it.");
+        if (!name) {
+            throw new Error("Enter a name for each variation, or remove the empty row.");
         }
 
-        const key = color.toLowerCase();
+        const key = name.toLowerCase();
         if (seen.has(key)) {
-            throw new Error('The color "' + color + '" is listed more than once.');
+            throw new Error('The variation "' + name + '" is listed more than once.');
         }
         seen.add(key);
 
-        const quantity = Number(entry.quantityInput.value);
-        if (!Number.isInteger(quantity) || quantity < 0) {
-            throw new Error("Enter a whole-number quantity (0 or more) for " + color + ".");
+        const quantity = Number(quantityValue);
+        if (!quantityValue || !Number.isInteger(quantity) || quantity < 0) {
+            throw new Error("Enter a whole-number quantity (0 or more) for " + name + ".");
         }
 
         result.push({
-            color: color,
+            id: entry.id,
+            name: name,
             quantity: quantity,
-            file: entry.fileInput.files[0] || null,
+            file: file,
             existingImage: entry.existingImage
         });
     });
@@ -731,7 +1367,7 @@ function getProductVariations(product) {
                 const quantity = Number(row.variation_quantity);
                 return {
                     id: row.id,
-                    color: row.variation_name.trim(),
+                    name: row.variation_name.trim(),
                     quantity: Number.isFinite(quantity) && quantity > 0 ? Math.trunc(quantity) : 0,
                     image: isWebUrl(row.variation_image) ? row.variation_image : null
                 };
@@ -743,42 +1379,22 @@ function getProductVariations(product) {
         .split(",")
         .map(function (name) { return name.trim(); })
         .filter(Boolean)
-        .map(function (name) { return { color: name, quantity: 0, image: null }; });
+        .map(function (name) { return { name: name, quantity: 0, image: null }; });
 }
 
-// Fills the color box and cards from saved variations (edit mode)
 function applyVariations(variations) {
-    variations.forEach(function (variation) {
-        let entry = colorEntries.find(function (candidate) {
-            return !candidate.nameInput &&
-                candidate.presetName.toLowerCase() === variation.color.toLowerCase();
-        });
-
-        if (!entry) {
-            addColorFieldBtn.hidden = false;
-            entry = createColorEntry("", true);
-            entry.nameInput.value = variation.color;
-        }
-
-        entry.checkbox.checked = true;
-        entry.quantityInput.value = String(variation.quantity);
-        entry.existingImage = variation.image;
-        showEntryPreview(entry);
-        syncVariationCard(entry);
-    });
+    clearVariations();
+    if (variations.length === 0) {
+        createVariationEntry();
+        return;
+    }
+    variations.forEach(createVariationEntry);
 }
 
-PRESET_COLORS.forEach(function (name) {
-    createColorEntry(name, false);
+resetVariations();
+addVariationBtn.addEventListener("click", function () {
+    createVariationEntry().nameInput.focus();
 });
-
-addColorLink.addEventListener("click", function (event) {
-    event.preventDefault();
-    addColorFieldBtn.hidden = false;
-    addCustomColor();
-});
-
-addColorFieldBtn.addEventListener("click", addCustomColor);
 
 /* ===== Add New Category ===== */
 
@@ -836,8 +1452,12 @@ function resetProductForm() {
     editingProduct = null;
     productForm.reset();
     clearImagePreview();
-    resetColors();
+    resetVariations();
     resetNewCategoryRow();
+    resetNewMaterialRow();
+    materialOptions.querySelectorAll('input[type="checkbox"]').forEach(function (checkbox) {
+        checkbox.checked = false;
+    });
     clearMessage(formMessage);
     productDialogTitle.textContent = "Add New Product";
     setSaveLabel();
@@ -941,6 +1561,11 @@ async function saveProduct(event) {
     clearMessage(formMessage);
 
     const isEdit = editingProduct !== null;
+    const editedProductId = isEdit ? editingProduct.product_id : null;
+    if (isEdit && (editedProductId === null || editedProductId === undefined)) {
+        showMessage(formMessage, "This product cannot be updated because its ID is missing. Close the form and try again.", false);
+        return;
+    }
     const formData = new FormData(productForm);
 
     let variations;
@@ -960,7 +1585,7 @@ async function saveProduct(event) {
         lowstock_thereshold: Number(formData.get("lowStock")),
         customizable: formData.get("customizable") === "on",
         product_status: String(formData.get("status")),
-        product_variations: variations.map(function (variation) { return variation.color; }).join(", ")
+        product_variations: variations.map(function (variation) { return variation.name; }).join(", ")
     };
     const imageFile = productImageInput.files[0] || null;
     const uploadedPaths = [];
@@ -988,7 +1613,8 @@ async function saveProduct(event) {
                 image = uploaded.url;
             }
             variationRows.push({
-                color: variation.color,
+                id: variation.id,
+                name: variation.name,
                 quantity: variation.quantity,
                 image: image || null
             });
@@ -997,7 +1623,7 @@ async function saveProduct(event) {
         saveButton.textContent = "Saving...";
         const url = new URL(PRODUCT_TABLE, SUPABASE_REST_URL);
         if (isEdit) {
-            url.searchParams.set("product_id", "eq." + editingProduct.product_id);
+            url.searchParams.set("product_id", "eq." + editedProductId);
         }
 
         const response = await fetch(url, {
@@ -1026,6 +1652,9 @@ async function saveProduct(event) {
         writeAccepted = true;
 
         const savedProduct = savedRows[0];
+        if (isEdit && String(savedProduct.product_id) !== String(editedProductId)) {
+            throw new Error("Supabase returned a different product after the update. The product list was not changed.");
+        }
         const savedFinishedGoods = await syncFinishedGoods(savedProduct.product_id, variationRows);
         savedProduct.finished_goods = savedFinishedGoods;
 
@@ -1036,12 +1665,12 @@ async function saveProduct(event) {
 
         if (isEdit) {
             const index = products.findIndex(function (product) {
-                return String(product.product_id) === String(editingProduct.product_id);
+                return String(product.product_id) === String(editedProductId);
             });
             if (index >= 0) {
                 products[index] = savedProduct;
             } else {
-                products.unshift(savedProduct);
+                products = await requestProducts();
             }
         } else {
             products.unshift(savedProduct);
@@ -1050,6 +1679,9 @@ async function saveProduct(event) {
 
         updateCategories();
         renderProducts();
+        if (typeof window.refreshLowStockAlerts === "function") {
+            window.refreshLowStockAlerts();
+        }
         productDialog.close();
         showMessage(pageMessage, isEdit ? "Product updated successfully." : "Product saved successfully.", true);
 
@@ -1202,17 +1834,17 @@ function renderProductDetails(product) {
     grid.appendChild(createDetailItem("Description", product.product_description || "No description", true));
     viewBody.appendChild(grid);
 
-    // Color variations (this is the only place the variation images are shown)
+    // Variations and their images
     const title = document.createElement("div");
     title.className = "detail-section-title";
-    title.textContent = "Color Variations";
+    title.textContent = "Variations";
     viewBody.appendChild(title);
 
     const variations = getProductVariations(product);
     if (variations.length === 0) {
         const empty = document.createElement("p");
         empty.className = "text-muted mb-0";
-        empty.textContent = "No color variations.";
+        empty.textContent = "No variations.";
         viewBody.appendChild(empty);
         return;
     }
@@ -1223,7 +1855,7 @@ function renderProductDetails(product) {
 
         const cardName = document.createElement("span");
         cardName.className = "variation-name";
-        cardName.textContent = variation.color;
+        cardName.textContent = variation.name;
 
         const quantity = document.createElement("span");
         quantity.className = "variation-qty-text";
@@ -1343,3 +1975,4 @@ window.addEventListener("resize", closeRowMenu);
 window.addEventListener("scroll", closeRowMenu, true);
 
 loadProducts();
+loadRawMaterials();

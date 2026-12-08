@@ -1,29 +1,10 @@
 import { mountNavigation } from './navigationClient.js';
+import { supabase } from '../src/lib/supabaseClient.js';
 
-/* ------------------------------------------------------------------
- * API configuration
- * All data comes from your backend. Adjust the base URL / paths to match
- * your server. Expected response shapes:
- *
- *  GET    /api/products                 -> Product[]
- *         { sku, name, type, status, stock, minStock,
- *           variations: [{ name, stock, image? }] }
- *  GET    /api/raw-materials            -> RawMaterial[]
- *         { id, name, category, currentStock, reorderLevel, status,
- *           variations: [{ name, stock, image? }] }
- *  GET    /api/product-types            -> string[]
- *  GET    /api/raw-material-categories  -> string[]
- *  PUT    /api/products/:sku            body: Product       -> Product (optional)
- *  DELETE /api/products/:sku
- *  PUT    /api/raw-materials/:id        body: RawMaterial   -> RawMaterial (optional)
- *  DELETE /api/raw-materials/:id
- * ------------------------------------------------------------------ */
 const API = {
   base: '/api',
   products: '/products',
   materials: '/raw-materials',
-  productTypes: '/product-types',
-  materialCategories: '/raw-material-categories',
 };
 
 async function request(path, options = {}) {
@@ -66,6 +47,172 @@ const ownerId = owner => owner.kind === 'product' ? owner.item.sku : owner.item.
 const ownerTotal = owner => owner.kind === 'product' ? owner.item.stock : owner.item.currentStock;
 const ownerMinimum = owner => owner.kind === 'product' ? owner.item.minStock : owner.item.reorderLevel;
 const variationMinimum = owner => splitMinimum(ownerMinimum(owner), owner.item.variations.length);
+// A variation's own Re-Order level wins; older rows without one share the item's level.
+const variationThreshold = (owner, variation) => (
+  Number.isFinite(variation.reorderLevel) ? variation.reorderLevel : variationMinimum(owner)
+);
+// Column names are matched case-insensitively (e.g. material_sku finds material_SKU) and the real key is returned.
+const findField = (row, names) => {
+  const keys = Object.keys(row);
+  for (const name of names) {
+    const key = keys.find(k => k.toLowerCase() === name.toLowerCase());
+    if (key) return key;
+  }
+  return undefined;
+};
+
+function buildFallbackMaterialVariations(row, id, variationNameField, defaultStock, imageField) {
+  const rawNames = variationNameField && row[variationNameField] != null
+    ? String(row[variationNameField]).trim()
+    : '';
+  const names = rawNames
+    ? rawNames.split(',').map(name => name.trim()).filter(Boolean)
+    : ['Default'];
+
+  if (names.length <= 1) {
+    return [{
+      id: `${id}-0`,
+      name: names[0] || 'Default',
+      stock: defaultStock,
+      image: imageField ? row[imageField] || null : null,
+    }];
+  }
+
+  // Split total stock across listed variations when individual variation rows aren't stored separately
+  const baseStock = Math.floor(defaultStock / names.length);
+  const remainder = defaultStock % names.length;
+  return names.map((name, index) => ({
+    id: `${id}-${index}`,
+    name,
+    stock: baseStock + (index < remainder ? 1 : 0),
+    image: imageField ? row[imageField] || null : null,
+  }));
+}
+
+function normalizeRawMaterial(row) {
+  const idField = findField(row, ['id', 'raw_material_id', 'material_id', 'material_sku', 'sku']);
+  const nameField = findField(row, ['name', 'material_name', 'raw_material_name', 'item_name']);
+  const stockField = findField(row, [
+    'current_stock', 'currentStock', 'material_stock', 'stock', 'quantity',
+    'material_quantity', 'stock_quantity', 'quantity_in_stock', 'variation_quantity',
+  ]);
+  if (!idField || !nameField || !stockField) {
+    throw new Error('A raw_materials row is missing its id, name, or stock field.');
+  }
+
+  const id = String(row[idField]);
+  const variationsField = findField(row, ['variations', 'material_variations']);
+  let savedVariations = variationsField ? row[variationsField] : null;
+  if (typeof savedVariations === 'string') {
+    try {
+      savedVariations = JSON.parse(savedVariations);
+    } catch (error) {
+      throw new Error(`Raw material ${id} has invalid variations data.`);
+    }
+  }
+
+  const reorderField = findField(row, [
+    're-order_level', 'reorder_level', 'reorderLevel', 'low_stock_threshold',
+    'lowstock_threshold', 'lowstock_thereshold', 'min_stock', 'minStock',
+  ]);
+  const categoryField = findField(row, [
+    'category', 'material_category', 'raw_material_category', 'material_type',
+  ]);
+  const variationNameField = findField(row, [
+    'material_variation', 'variation_name', 'variant_name', 'material_variant', 'variation', 'unit', 'color',
+  ]);
+  const imageField = findField(row, ['variation_image', 'image', 'image_url']);
+  const skuField = findField(row, ['material_sku', 'sku']);
+  const materialImageField = findField(row, ['material_image']);
+  const defaultStock = Number(row[stockField]) || 0;
+  const variations = Array.isArray(savedVariations) && savedVariations.length
+    ? savedVariations.map((variation, index) => ({
+      id: String(variation.id ?? `${id}-${index}`),
+      name: String(variation.name ?? variation.variation_name ?? variation.variant_name ?? variation.unit ?? 'Default'),
+      stock: Number(variation.stock ?? variation.quantity ?? variation.variation_quantity) || 0,
+      image: variation.image ?? variation.variation_image ?? null,
+      ...(variation.reorder_level ?? variation.reorderLevel) != null
+        ? { reorderLevel: Number(variation.reorder_level ?? variation.reorderLevel) || 0 }
+        : {},
+    }))
+    : buildFallbackMaterialVariations(row, id, variationNameField, defaultStock, imageField);
+  const currentStock = variations.reduce((sum, variation) => sum + variation.stock, 0);
+  const reorderLevel = reorderField ? Number(row[reorderField]) || 0 : 0;
+
+  return {
+    id,
+    sku: skuField && row[skuField] ? String(row[skuField]) : '',
+    image: materialImageField ? row[materialImageField] || null : null,
+    name: String(row[nameField]),
+    category: String(categoryField ? row[categoryField] || 'Uncategorized' : 'Uncategorized'),
+    currentStock,
+    reorderLevel,
+    status: getStockStatus(currentStock, reorderLevel),
+    variations,
+  };
+}
+
+function normalizeFinishedGoods(rows, products) {
+  const productsById = new Map(products.map(product => [String(product.product_id), product]));
+  const grouped = new Map();
+
+  products.forEach(product => {
+    const productId = String(product.product_id);
+    grouped.set(productId, {
+      productId,
+      source: product,
+      sku: String(product.product_sku || productId),
+      name: String(product.product_name || `Product ${productId}`),
+      type: String(product.product_category || 'Uncategorized'),
+      status: String(product.product_status || 'Active'),
+      minStock: Number(product.lowstock_thereshold) || 0,
+      variations: [],
+    });
+  });
+
+  rows.forEach(row => {
+    const productId = String(row.product_id);
+    const product = productsById.get(productId);
+    if (!grouped.has(productId)) {
+      grouped.set(productId, {
+        productId,
+        source: product,
+        sku: String(product?.product_sku || productId),
+        name: String(product?.product_name || `Product ${productId}`),
+        type: String(product?.product_category || 'Uncategorized'),
+        status: String(product?.product_status || 'Active'),
+        minStock: Number(product?.lowstock_thereshold) || 0,
+        variations: [],
+      });
+    }
+    grouped.get(productId).variations.push({
+      id: row.id,
+      name: String(row.variation_name || 'Default'),
+      stock: Number(row.variation_quantity) || 0,
+      image: row.variation_image || null,
+    });
+  });
+
+  return Array.from(grouped.values()).map(product => {
+    if (product.variations.length === 0) {
+      const variationNames = String(product.source?.product_variations || '')
+        .split(',')
+        .map(name => name.trim())
+        .filter(Boolean);
+      product.variations = (variationNames.length ? variationNames : ['Default']).map((name, index) => ({
+        id: `catalog-${product.productId}-${index}`,
+        name,
+        stock: 0,
+        image: null,
+      }));
+    }
+
+    return {
+      ...product,
+      stock: product.variations.reduce((sum, variation) => sum + variation.stock, 0),
+    };
+  });
+}
 
 function getStockStatus(stock, minimum) {
   if (stock === 0) return 'Out of Stock';
@@ -105,10 +252,10 @@ function getOwners() {
 function getFilteredOwners() {
   return getOwners()
     .map(owner => {
-      const minimum = variationMinimum(owner);
       const rows = (owner.item.variations || [])
         .map((variation, index) => ({ variation, index }))
-        .filter(({ variation }) => state.statusFilter === 'All' || getStockStatus(variation.stock, minimum) === state.statusFilter);
+        .filter(({ variation }) => state.statusFilter === 'All'
+          || getStockStatus(variation.stock, variationThreshold(owner, variation)) === state.statusFilter);
       return { owner, rows };
     })
     .filter(({ rows }) => rows.length > 0);
@@ -131,6 +278,7 @@ function renderTabs() {
   });
   $('#thId').textContent = state.section === 'finished' ? 'SKU' : 'Material ID';
   $('#thName').textContent = state.section === 'finished' ? 'Product' : 'Materials';
+  $('#addMaterialBtn').hidden = state.section !== 'materials';
 }
 
 function renderTable() {
@@ -150,21 +298,23 @@ function renderTable() {
   }
 
   body.innerHTML = groups.map(({ owner, rows }) => {
-    const minimum = variationMinimum(owner);
     const total = ownerTotal(owner);
     const totalClass = statusKey(getStockStatus(total, ownerMinimum(owner)));
     const id = ownerId(owner);
+    const displayId = owner.kind === 'material' ? (owner.item.sku || id) : id;
     const category = owner.kind === 'product'
       ? typeBadge(owner.item.type)
       : `<span class="muted-sm">${escapeHtml(owner.item.category)}</span>`;
 
     const trs = rows.map(({ variation, index }, rowIndex) => {
-      const lead = variation.image
-        ? `<img src="${escapeHtml(variation.image)}" alt="">`
+      const minimum = variationThreshold(owner, variation);
+      const image = variation.image || owner.item.image;
+      const lead = image
+        ? `<img src="${escapeHtml(image)}" alt="">`
         : '<span class="dot"></span>';
       return `
         <tr class="${rowIndex > 0 ? 'row-extra' : ''}">
-          <td class="mono">${escapeHtml(id)}</td>
+          <td class="mono">${escapeHtml(displayId)}</td>
           <td class="name">${escapeHtml(owner.item.name)}</td>
           <td>${category}</td>
           <td class="text-right num total ${totalClass}">${total}</td>
@@ -202,16 +352,23 @@ async function saveOwner(owner, variations) {
     });
     replaceItem(state.products, 'sku', saved || payload);
   } else {
-    const payload = {
+    const updatedItem = {
       ...owner.item,
       variations,
       currentStock: total,
       status: getStockStatus(total, owner.item.reorderLevel),
     };
-    const saved = await request(`${API.materials}/${encodeURIComponent(owner.item.id)}`, {
-      method: 'PUT', body: JSON.stringify(payload),
-    });
-    replaceItem(state.materials, 'id', saved || payload);
+    const dbPatch = {
+      variation_quantity: total,
+      material_variation: variations.map(v => v.name).join(', '),
+      status: updatedItem.status,
+    };
+    const { error } = await supabase
+      .from('raw_materials')
+      .update(dbPatch)
+      .eq('id', owner.item.id);
+    if (error) throw error;
+    replaceItem(state.materials, 'id', updatedItem);
   }
 }
 
@@ -273,6 +430,7 @@ async function submitEdit() {
     const variations = owner.item.variations.map((v, i) =>
       i === index ? { ...v, name: name || v.name, stock } : v);
     await saveOwner(owner, variations);
+    if (typeof window.refreshLowStockAlerts === 'function') window.refreshLowStockAlerts();
     closeModal(editModal);
     renderTable();
   } catch (error) {
@@ -296,12 +454,17 @@ async function submitRemove() {
         await request(`${API.products}/${encodeURIComponent(owner.item.sku)}`, { method: 'DELETE' });
         state.products = state.products.filter(p => p.sku !== owner.item.sku);
       } else {
-        await request(`${API.materials}/${encodeURIComponent(owner.item.id)}`, { method: 'DELETE' });
+        const { error } = await supabase
+          .from('raw_materials')
+          .delete()
+          .eq('id', owner.item.id);
+        if (error) throw error;
         state.materials = state.materials.filter(m => m.id !== owner.item.id);
       }
     } else {
       await saveOwner(owner, owner.item.variations.filter((_, i) => i !== index));
     }
+    if (typeof window.refreshLowStockAlerts === 'function') window.refreshLowStockAlerts();
     closeModal(removeModal);
     renderTable();
   } catch (error) {
@@ -314,6 +477,381 @@ async function submitRemove() {
 }
 
 /* ----------------------------- Events ------------------------------ */
+const addMaterialModal = $('#addMaterialModal');
+const colorCheckboxGrid = $('#colorCheckboxGrid');
+const colorFieldsList = $('#colorFieldsList');
+
+const DEFAULT_MATERIAL_CATEGORIES = ['Yarn', 'Thread', 'Filling', 'Accessories'];
+const DEFAULT_COLORS = [
+  'Pink', 'Red', 'Orange',
+  'Yellow', 'Green', 'Blue',
+  'Light Blue', 'Purple', 'Brown',
+  'Black', 'White', 'Grey',
+  'Default',
+];
+
+const addMaterialForm = {
+  colors: [...DEFAULT_COLORS],
+  checked: new Set(),
+  quantities: new Map(),   // color -> last typed quantity, kept if a box is unchecked then rechecked
+  reorders: new Map(),     // color -> last typed re-order level
+  image: null,             // compressed data URL
+};
+
+const sameText = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function showAddMaterialError(message, focusEl) {
+  const el = $('#addMaterialError');
+  el.textContent = message;
+  el.hidden = false;
+  if (focusEl) {
+    focusEl.classList.add('is-invalid');
+    focusEl.focus?.();
+  }
+}
+
+function clearAddMaterialErrors() {
+  $('#addMaterialError').hidden = true;
+  addMaterialModal.querySelectorAll('.is-invalid').forEach(el => el.classList.remove('is-invalid'));
+}
+
+/* Category select: built-in categories + any already used in the database */
+function renderMaterialCategoryOptions(selected = '') {
+  const categories = [...new Set([
+    ...DEFAULT_MATERIAL_CATEGORIES,
+    ...state.materialCategories.filter(c => c && c !== 'Uncategorized'),
+  ])];
+  $('#addMaterialCategory').innerHTML =
+    '<option value="" disabled>Select Category</option>' +
+    categories.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+  $('#addMaterialCategory').value = selected;
+}
+
+function addNewCategory() {
+  const input = $('#newCategoryInput');
+  const name = input.value.trim();
+  if (!name) { input.focus(); return; }
+  const select = $('#addMaterialCategory');
+  const existing = Array.from(select.options).find(o => o.value && sameText(o.value, name));
+  if (existing) {
+    select.value = existing.value;
+  } else {
+    select.add(new Option(name, name));
+    select.value = name;
+  }
+  input.value = '';
+  $('#newCategoryRow').hidden = true;
+  select.classList.remove('is-invalid');
+}
+
+/* Color checkboxes */
+function renderColorCheckboxes() {
+  colorCheckboxGrid.innerHTML = addMaterialForm.colors.map((color, i) => `
+    <label class="color-checkbox">
+      <input type="checkbox" value="${escapeHtml(color)}" id="color-${i}" ${addMaterialForm.checked.has(color) ? 'checked' : ''}>
+      <span>${escapeHtml(color)}</span>
+    </label>`).join('');
+}
+
+function renderColorFields() {
+  // Keep the order of the checkbox grid, not the order they were ticked.
+  const selected = addMaterialForm.colors.filter(color => addMaterialForm.checked.has(color));
+  colorFieldsList.innerHTML = selected.map((color, i) => `
+    <div class="color-stock-card">
+      <span class="color-stock-name">${escapeHtml(color)}</span>
+      <label class="color-stock-field color-unit-field" for="qty-${i}">
+        Quantity
+        <input id="qty-${i}" class="input color-qty" type="number" min="0" step="1"
+          data-color="${escapeHtml(color)}" value="${escapeHtml(addMaterialForm.quantities.get(color) ?? 0)}">
+      </label>
+      <label class="color-stock-field color-unit-field" for="reorder-${i}">
+        Re-Order
+        <input id="reorder-${i}" class="input color-reorder" type="number" min="0" step="1"
+          data-color="${escapeHtml(color)}" value="${escapeHtml(addMaterialForm.reorders.get(color) ?? 0)}">
+      </label>
+    </div>`).join('');
+}
+
+colorCheckboxGrid.addEventListener('change', event => {
+  const box = event.target.closest('input[type="checkbox"]');
+  if (!box) return;
+  if (box.checked) addMaterialForm.checked.add(box.value);
+  else addMaterialForm.checked.delete(box.value);
+  colorCheckboxGrid.classList.remove('is-invalid');
+  renderColorFields();
+});
+
+colorFieldsList.addEventListener('input', event => {
+  const input = event.target;
+  if (input.classList.contains('color-qty')) addMaterialForm.quantities.set(input.dataset.color, input.value);
+  if (input.classList.contains('color-reorder')) addMaterialForm.reorders.set(input.dataset.color, input.value);
+});
+
+function addNewColor() {
+  const input = $('#newColorInput');
+  const name = input.value.trim();
+  if (!name) { input.focus(); return; }
+  const existing = addMaterialForm.colors.find(c => sameText(c, name));
+  const color = existing || name;
+  if (!existing) addMaterialForm.colors.push(color);
+  addMaterialForm.checked.add(color);       // a new color is ticked straight away
+  input.value = '';
+  $('#newColorRow').hidden = true;
+  renderColorCheckboxes();
+  renderColorFields();
+  colorFieldsList.querySelector(`.color-qty[data-color="${CSS.escape(color)}"]`)?.focus();
+}
+
+/* Image: shrink to max 400px JPEG so it fits comfortably in a table column */
+function compressImage(file, maxSize = 400) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('That file is not a supported image.'));
+      img.onload = () => {
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function setImagePreview(dataUrl) {
+  addMaterialForm.image = dataUrl;
+  const preview = $('#addMaterialImagePreview');
+  preview.hidden = !dataUrl;
+  $('#addMaterialImagePlaceholder').hidden = Boolean(dataUrl);
+  if (dataUrl) preview.src = dataUrl;
+  else preview.removeAttribute('src');
+}
+
+$('#addMaterialImage').addEventListener('change', async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    setImagePreview(await compressImage(file));
+    clearAddMaterialErrors();
+  } catch (error) {
+    setImagePreview(null);
+    showAddMaterialError(error.message);
+  }
+});
+
+/* Open / reset */
+function resetAddMaterialForm() {
+  $('#addMaterialSku').value = '';
+  $('#addMaterialName').value = '';
+  renderMaterialCategoryOptions('');
+  $('#addMaterialSupplier').value = '';
+  $('#addMaterialPrice').value = '0';
+  $('#addMaterialUnit').value = '';
+  $('#addMaterialImage').value = '';
+  $('#newCategoryInput').value = '';
+  $('#newColorInput').value = '';
+  $('#newCategoryRow').hidden = true;
+  $('#newColorRow').hidden = true;
+  setImagePreview(null);
+  addMaterialForm.colors = [...DEFAULT_COLORS];
+  addMaterialForm.checked.clear();
+  addMaterialForm.quantities.clear();
+  addMaterialForm.reorders.clear();
+  renderColorCheckboxes();
+  renderColorFields();
+  clearAddMaterialErrors();
+}
+
+function openAddMaterialModal() {
+  resetAddMaterialForm();
+  addMaterialModal.hidden = false;
+  $('#addMaterialSku').focus();
+}
+
+/* Save */
+const REQUIRED_MATERIAL_FIELDS = { SKU: ['material_SKU', 'material_sku', 'sku'] };
+
+async function getRawMaterialColumns() {
+  const { data, error } = await supabase.from('raw_materials').select('*').limit(1);
+  if (error || !data?.length) return null;
+  return Object.keys(data[0]);
+}
+
+function matchPayloadToColumns(payload, columns) {
+  const matched = {};
+  const dropped = [];
+  Object.entries(payload).forEach(([key, value]) => {
+    const column = columns.find(c => c.toLowerCase() === key.toLowerCase());
+    if (column) matched[column] = value;
+    else dropped.push(key);
+  });
+  return { matched, dropped };
+}
+
+async function insertRawMaterial(payload) {
+  const cleanSku = String(payload.material_SKU ?? '').trim();
+  if (!cleanSku) {
+    throw new Error('SKU cannot be empty.');
+  }
+
+  let attemptPayload = { ...payload, material_SKU: cleanSku };
+  const dropped = [];
+  const columns = await getRawMaterialColumns();
+  if (columns) {
+    const result = matchPayloadToColumns(attemptPayload, columns);
+    attemptPayload = {
+      ...result.matched,
+      material_SKU: cleanSku,
+    };
+    dropped.push(...result.dropped);
+  }
+
+  const assertRequired = () => {
+    const hasSku = Boolean(String(attemptPayload.material_SKU ?? '').trim());
+    if (!hasSku) {
+      const lost = Object.entries(REQUIRED_MATERIAL_FIELDS)
+        .find(([, keys]) => keys.every(key => dropped.includes(key)));
+      if (lost) {
+        throw new Error(`The raw_materials table has no column for the ${lost[0]} (expected "${lost[1][0]}").`);
+      }
+    }
+  };
+  assertRequired();
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const { data, error } = await supabase
+      .from('raw_materials')
+      .insert([attemptPayload])
+      .select('*');
+
+    if (!error) {
+      if (dropped.length) console.warn('raw_materials has no column(s) for:', dropped.join(', '));
+      return data?.[0] || attemptPayload;
+    }
+
+    const missing = String(error.message || '').match(/Could not find the '([^']+)' column/i);
+    if (missing && Object.prototype.hasOwnProperty.call(attemptPayload, missing[1])) {
+      delete attemptPayload[missing[1]];
+      dropped.push(missing[1]);
+      assertRequired();
+      continue;
+    }
+    throw error;
+  }
+  throw new Error('Supabase rejected too many raw-material fields.');
+}
+
+async function saveNewRawMaterial() {
+  clearAddMaterialErrors();
+  const skuInput = $('#addMaterialSku');
+  const nameInput = $('#addMaterialName');
+  const categorySelect = $('#addMaterialCategory');
+  const supplierSelect = $('#addMaterialSupplier');
+  const priceInput = $('#addMaterialPrice');
+
+  const sku = skuInput.value.trim();
+  const name = nameInput.value.trim();
+  const category = categorySelect.value;
+  const supplier = supplierSelect.value;
+  const price = Number(priceInput.value);
+  const unit = $('#addMaterialUnit').value.trim();
+
+  if (!sku) return showAddMaterialError('Enter a SKU.', skuInput);
+  if (state.materials.some(m => sameText(m.sku || m.id, sku))) {
+    return showAddMaterialError(`SKU ${sku} is already used by another material.`, skuInput);
+  }
+  if (!name) return showAddMaterialError('Enter a material name.', nameInput);
+  if (!category) return showAddMaterialError('Select a category.', categorySelect);
+  if (!supplier) return showAddMaterialError('Select a supplier.', supplierSelect);
+  if (!Number.isFinite(price) || price < 0) return showAddMaterialError('Price must be 0 or more.', priceInput);
+
+  const qtyInputs = Array.from(colorFieldsList.querySelectorAll('.color-qty'));
+  if (!qtyInputs.length) {
+    colorCheckboxGrid.classList.add('is-invalid');
+    return showAddMaterialError('Tick at least one color variation.', colorCheckboxGrid.querySelector('input'));
+  }
+  const notWholeNumber = input => {
+    const n = Number(input.value);
+    return input.value === '' || !Number.isInteger(n) || n < 0;
+  };
+  const badQty = qtyInputs.find(notWholeNumber);
+  if (badQty) return showAddMaterialError(`Quantity for ${badQty.dataset.color} must be a whole number, 0 or more.`, badQty);
+  const reorderInputs = Array.from(colorFieldsList.querySelectorAll('.color-reorder'));
+  const badReorder = reorderInputs.find(notWholeNumber);
+  if (badReorder) return showAddMaterialError(`Re-Order for ${badReorder.dataset.color} must be a whole number, 0 or more.`, badReorder);
+
+  const variations = qtyInputs.map((input, i) => {
+    const qty = Number(input.value);
+    const reorder = Number(reorderInputs[i].value);
+    const color = input.dataset.color;
+    return {
+      id: `${sku}-${color}`.toLowerCase().replace(/\s+/g, '-'),
+      name: color,
+      stock: qty,
+      quantity: qty,
+      variation_quantity: qty,
+      reorder_level: reorder,
+    };
+  });
+  const totalStock = variations.reduce((sum, v) => sum + v.stock, 0);
+  // The item-level re-order point is the sum of its colors' re-order points (used for the Total column).
+  const reorderLevel = variations.reduce((sum, v) => sum + v.reorder_level, 0);
+  const materialStatus = getStockStatus(totalStock, reorderLevel);
+
+  const payload = {
+    material_SKU: sku,
+    material_name: name,
+    material_category: category,
+    material_price: Math.round(price),
+    're-order_level': Math.round(reorderLevel),
+    status: materialStatus,
+    material_variation: variations.map(v => v.name).join(', '),
+    material_unit: unit || null,
+    variation_quantity: totalStock,
+    material_image: addMaterialForm.image || null,
+  };
+
+  const button = $('#addMaterialSave');
+  button.disabled = true;
+  button.textContent = 'Saving…';
+  try {
+    await insertRawMaterial(payload);
+    closeModal(addMaterialModal);
+    await loadData();
+    if (typeof window.refreshLowStockAlerts === 'function') window.refreshLowStockAlerts();
+  } catch (error) {
+    showAddMaterialError(`Couldn't save this raw material. ${error.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Save Material';
+  }
+}
+
+function toggleInlineRow(row, input) {
+  row.hidden = !row.hidden;
+  if (!row.hidden) input.focus();
+}
+
+$('#addMaterialBtn').addEventListener('click', openAddMaterialModal);
+$('#addMaterialSave').addEventListener('click', saveNewRawMaterial);
+$('#addCategoryToggle').addEventListener('click', () => toggleInlineRow($('#newCategoryRow'), $('#newCategoryInput')));
+$('#addColorToggle').addEventListener('click', () => toggleInlineRow($('#newColorRow'), $('#newColorInput')));
+$('#newCategoryAdd').addEventListener('click', addNewCategory);
+$('#newColorAdd').addEventListener('click', addNewColor);
+$('#newCategoryInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNewCategory(); } });
+$('#newColorInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addNewColor(); } });
+addMaterialModal.addEventListener('input', event => event.target.classList?.remove('is-invalid'));
+addMaterialModal.addEventListener('change', event => event.target.classList?.remove('is-invalid'));
+
 document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
     state.section = tab.dataset.section;
@@ -342,7 +880,7 @@ body.addEventListener('click', event => {
   else openRemove(owner, index);
 });
 
-[editModal, removeModal].forEach(modal => {
+[addMaterialModal, editModal, removeModal].forEach(modal => {
   modal.addEventListener('click', event => {
     if (event.target.closest('[data-close]')) closeModal(modal);
   });
@@ -350,6 +888,7 @@ body.addEventListener('click', event => {
 
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
+  if (!addMaterialModal.hidden) closeModal(addMaterialModal);
   if (!editModal.hidden) closeModal(editModal);
   if (!removeModal.hidden) closeModal(removeModal);
 });
@@ -365,16 +904,26 @@ async function loadData() {
   state.loadError = null;
   render();
   try {
-    const [products, materials, productTypes, materialCategories] = await Promise.all([
-      request(API.products),
-      request(API.materials),
-      request(API.productTypes),
-      request(API.materialCategories),
+    const [finishedGoodsResult, productsResult, materialsResult] = await Promise.all([
+      supabase
+        .from('finished_goods')
+        .select('id,product_id,variation_name,variation_quantity,variation_image')
+        .order('id'),
+      supabase
+        .from('product_management')
+        .select('product_id,product_sku,product_name,product_category,product_status,lowstock_thereshold,product_variations'),
+      supabase
+        .from('raw_materials')
+        .select('*'),
     ]);
-    state.products = products || [];
-    state.materials = materials || [];
-    state.productTypes = productTypes || [];
-    state.materialCategories = materialCategories || [];
+    if (finishedGoodsResult.error) throw finishedGoodsResult.error;
+    if (productsResult.error) throw productsResult.error;
+    if (materialsResult.error) throw materialsResult.error;
+
+    state.products = normalizeFinishedGoods(finishedGoodsResult.data || [], productsResult.data || []);
+    state.materials = (materialsResult.data || []).map(normalizeRawMaterial);
+    state.productTypes = [...new Set(state.products.map(product => product.type))].sort();
+    state.materialCategories = [...new Set(state.materials.map(material => material.category))].sort();
   } catch (error) {
     console.error(error);
     state.loadError = `Couldn't load inventory. ${error.message}`;

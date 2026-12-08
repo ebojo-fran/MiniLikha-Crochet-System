@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Inventory</title>
-  <link rel="stylesheet" href="inventory.css">
+  <link rel="stylesheet" href="Inventory.css">
 </head>
 <body>
   <!-- Navigation is injected by navigationClient.js (mountNavigation) -->
@@ -30,6 +30,9 @@
             <option value="Low Stock">Low Stock</option>
             <option value="Out of Stock">Out of Stock</option>
           </select>
+          <button type="button" class="btn btn-primary add-material-btn" id="addMaterialBtn" hidden>
+            Add New Raw Material
+          </button>
         </div>
       </div>
 
@@ -53,6 +56,94 @@
       </div>
     </section>
   </main>
+
+  <!-- Add raw material modal -->
+  <div id="addMaterialModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel add-material-panel" role="dialog" aria-modal="true" aria-labelledby="addMaterialTitle">
+      <div class="modal-head">
+        <h2 id="addMaterialTitle" class="modal-title">Add New Raw Material</h2>
+        <button type="button" class="modal-x" data-close aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="material-top-fields">
+          <div class="field material-image-field">
+            <label for="addMaterialImage">Material Image</label>
+            <input id="addMaterialImage" class="visually-hidden" type="file" accept="image/*">
+            <label class="material-upload-box" for="addMaterialImage">
+              <span id="addMaterialImagePlaceholder">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
+                <small>Upload</small>
+              </span>
+              <img id="addMaterialImagePreview" alt="" hidden>
+            </label>
+          </div>
+          <div class="material-side-fields">
+            <div class="field">
+              <label for="addMaterialSku">SKU</label>
+              <input id="addMaterialSku" class="input" type="text" maxlength="50" placeholder="MTL-001">
+            </div>
+            <div class="field">
+              <label for="addMaterialName">Material Name</label>
+              <input id="addMaterialName" class="input" type="text" maxlength="100" placeholder="Material name">
+            </div>
+            <div class="field">
+              <label for="addMaterialCategory">Category</label>
+              <select id="addMaterialCategory" class="select input">
+                <option value="" selected disabled>Select Category</option>
+              </select>
+              <button type="button" class="text-btn add-category-inline" id="addCategoryToggle">Add New Category</button>
+              <div class="inline-new-row" id="newCategoryRow" hidden>
+                <input id="newCategoryInput" class="input" type="text" maxlength="50" placeholder="New category name">
+                <button type="button" class="inline-add-btn" id="newCategoryAdd" aria-label="Add category">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="supplier-price-row" style="display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end;">
+          <div class="field">
+            <label for="addMaterialSupplier">Supplier</label>
+            <select id="addMaterialSupplier" class="select input">
+              <option value="" selected disabled>Select Supplier</option>
+              <option value="ABC Yarn Supply">ABC Yarn Supply</option>
+              <option value="Craft Threads Co.">Craft Threads Co.</option>
+              <option value="Fiber House Philippines">Fiber House Philippines</option>
+              <option value="Metro Craft Materials">Metro Craft Materials</option>
+              <option value="Prime Crochet Supplies">Prime Crochet Supplies</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="addMaterialPrice">Price (₱)</label>
+            <input id="addMaterialPrice" class="input" type="number" min="0" step="0.01" value="0">
+          </div>
+          <div class="field">
+            <label for="addMaterialUnit">Unit</label>
+            <input id="addMaterialUnit" class="input" type="text" maxlength="20" placeholder="e.g. skein, pcs">
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="variation-builder-head">
+            <label id="colorVariationsLabel">Color Variations</label>
+            <button type="button" class="text-btn" id="addColorToggle">Add New Color</button>
+          </div>
+          <div class="inline-new-row color-new-row" id="newColorRow" hidden>
+            <input id="newColorInput" class="input" type="text" maxlength="40" placeholder="New color name">
+            <button type="button" class="inline-add-btn" id="newColorAdd" aria-label="Add color">+</button>
+          </div>
+          <div id="colorCheckboxGrid" class="color-checkbox-grid" role="group" aria-labelledby="colorVariationsLabel"></div>
+          <div id="colorFieldsList" class="color-fields-list"></div>
+        </div>
+
+        <p id="addMaterialError" class="form-error" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" data-close>Cancel</button>
+          <button type="button" id="addMaterialSave" class="btn btn-primary">Save Material</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- Edit variation modal -->
   <div id="editModal" class="modal" hidden>
@@ -99,6 +190,6 @@
     </div>
   </div>
 
-  <script type="module" src="inventory.js"></script>
+  <script type="module" src="Inventory.js"></script>
 </body>
 </html>

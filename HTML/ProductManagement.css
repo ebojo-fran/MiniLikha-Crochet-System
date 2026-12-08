@@ -6,7 +6,7 @@
    3. Page header
    4. Product table
    5. Add New Product dialog
-   6. Add New Category, Add New Color, and color variation cards
+   6. Add New Category and product variations
    7. Row menu (kebab), View Details and Delete popups
    8. Small screens
    ============================================================ */
@@ -433,12 +433,13 @@ body {
     display: none;
 }
 
-/* ----- Pink links ("Add New Category" / "Add New Color") ----- */
+/* ----- Pink links and actions ----- */
 .add-link {
     display: inline-block;
     font-size: 0.7rem;
     color: var(--pink, #f0508c);
     text-decoration: none;
+    cursor: pointer;
 }
 
 .category .add-link {
@@ -449,11 +450,16 @@ body {
     text-decoration: underline;
 }
 
-/* ----- Price + Low Stock ----- */
+/* ----- Stock fields ----- */
 .form-row {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
+}
+
+.supplier-price-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 0.6rem;
 }
 
 /* ----- Customizable ----- */
@@ -465,13 +471,6 @@ body {
 .section-label {
     font-size: 0.8rem;
     font-weight: 600;
-}
-
-.color-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-top: 1rem;
 }
 
 .status-label {
@@ -565,83 +564,402 @@ body {
     box-shadow: none;
 }
 
-/* ----- Color Variations box: preset colors + custom colors, three per row ----- */
-.color-box {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);   /* three colors per row */
+.variation-header {
+    display: flex;
+    justify-content: space-between;
     align-items: center;
-    gap: 0.5rem 1rem;
-    margin-top: 0.4rem;
-    padding: 0.75rem;
-    border: 1px solid #2b2b2b;
-    border-radius: 0.5rem;
-    background-color: #f7f7f7;
+    margin-top: 1rem;
 }
 
-/* needed so the hidden attribute still works with display:grid */
-.color-box[hidden] {
+.variation-header .add-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.material-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 1rem;
+}
+
+.material-header .add-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.new-material-form {
+    margin-top: 0.75rem;
+}
+
+.new-material-form[hidden] {
     display: none;
 }
 
-/* the items become grid cells, so the + button follows the last one */
-.color-list {
-    display: contents;
+.material-top {
+    display: grid;
+    grid-template-columns: 10rem 1fr;
+    gap: 1rem;
+    margin-bottom: 0.6rem;
 }
 
-.color-item {
+.material-fields .form-group {
+    margin-bottom: 0.6rem;
+}
+
+.material-fields .category {
+    display: flex;
+    flex-direction: column;
+}
+
+.material-fields .category .form-label {
+    margin-bottom: 0.2rem;
+}
+
+.new-material-actions {
+    display: flex;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+}
+
+.new-material-actions .btn {
+    flex: 1;
+    height: 2.5rem;
+    border-radius: 0.5rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.material-color-section {
+    margin-top: 0.75rem;
+}
+
+.material-color-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.5rem;
+}
+
+.material-color-header .add-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+.material-color-options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem 1rem;
+    padding: 0.75rem 1rem;
+    border: 1.5px solid #2b2b2b;
+    border-radius: 0.8rem;
+    background: #fff;
+}
+
+.material-color-option {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.55rem;
     min-width: 0;
-}
-
-.color-item .form-check-input {
-    margin: 0;
-    flex-shrink: 0;
-}
-
-.color-item .form-check-label {
+    color: var(--text);
+    font-size: 0.85rem;
     cursor: pointer;
 }
 
-/* text field for a color added with "Add New Color" */
-.color-input {
-    flex: 1;
+.material-color-option .form-check-input {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex-shrink: 0;
+    margin: 0;
+    border: 1.5px solid #777;
+    cursor: pointer;
+}
+
+.material-color-option .form-check-input:checked {
+    background-color: var(--pink);
+    border-color: var(--pink);
+}
+
+.material-color-variation-fields {
+    display: grid;
+    gap: 0.6rem;
+    margin-top: 0.6rem;
+}
+
+.material-color-fields {
+    display: grid;
+    grid-template-columns: minmax(6rem, 1fr) repeat(2, minmax(6.5rem, 1fr)) 4.5rem;
+    align-items: end;
+    gap: 0.75rem;
+    padding: 0.65rem 0.75rem;
+    border: 1.5px solid #2b2b2b;
+    border-radius: 0.8rem;
+    background: #fff;
+}
+
+.material-color-name {
+    align-self: center;
     min-width: 0;
-    width: 100%;
-    padding: 0.1rem 0;
-    border: none;
-    border-bottom: 1px solid #ccc;
-    background: none;
-    outline: none;
-    font-family: inherit;
-    font-size: 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+    word-break: break-word;
+}
+
+.material-color-fields .form-group {
+    margin: 0;
+}
+
+.material-color-fields .form-control {
+    height: 2.25rem;
+}
+
+.material-options {
+    display: grid;
+    gap: 0.6rem;
+    max-height: 13rem;
+    overflow-y: auto;
+    margin-top: 0.6rem;
+    padding: 0.6rem 1rem;
+    border: 1.5px solid #2b2b2b;
+    border-radius: 0.8rem;
+    background-color: #fff;
+}
+
+.material-option {
+    display: flex;
+    align-items: center;
+    min-height: 2.25rem;
+    gap: 0.65rem;
     color: var(--text);
+    font-size: 0.9rem;
+    cursor: pointer;
 }
 
-.color-input::placeholder {
-    color: #aaa;
+.material-option .form-check-input {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex-shrink: 0;
+    margin: 0;
+    border: 1.5px solid #777;
+    border-radius: 0.2rem;
+    cursor: pointer;
 }
 
-.color-input:focus {
-    border-bottom-color: var(--pink);
+.material-option .form-check-input:checked {
+    background-color: var(--pink);
+    border-color: var(--pink);
 }
 
-.add-color-btn {
-    justify-self: start;
-    border: none;
-    background: none;
-    color: var(--pink);
-    font-size: 1.1rem;
-    line-height: 1;
-    padding: 0 0.35rem;
+.material-option .form-check-input:focus {
+    border-color: var(--pink);
+    box-shadow: 0 0 0 0.2rem rgba(240, 80, 140, 0.15);
 }
 
-.add-color-btn:hover,
-.add-color-btn:focus {
-    background: none;
-    color: var(--pink-dark);
-    box-shadow: none;
+.material-requirements {
+    display: grid;
+    gap: 0.6rem;
+    margin-top: 0.6rem;
+}
+
+.material-requirement-card {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr) 10rem;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 4.8rem;
+    padding: 0.75rem 1rem;
+    border: 1.5px solid #2b2b2b;
+    border-radius: 0.8rem;
+    background-color: #fff;
+}
+
+.material-requirement-name {
+    min-width: 0;
+    font-size: 0.85rem;
+    font-weight: 500;
+    word-break: break-word;
+}
+
+.material-requirement-color {
+    width: 100%;
+    height: 2.25rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid #777;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: var(--text);
+    font-size: 0.8rem;
+}
+
+.material-requirement-fields {
+    display: grid;
+    grid-template-columns: 5.5rem 4.5rem;
+    gap: 0.5rem;
+}
+
+.material-requirement-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.15rem;
+}
+
+.material-requirement-field label {
+    margin: 0;
+    color: #777;
+    font-size: 0.65rem;
+}
+
+.material-requirement-field input {
+    width: 100%;
+    height: 2.25rem;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid #777;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: var(--text);
+    font-size: 0.8rem;
+}
+
+.material-requirement-field input:focus {
+    outline: none;
+    border-color: var(--pink);
+    box-shadow: 0 0 0 0.2rem rgba(240, 80, 140, 0.15);
+}
+
+.variation-list {
+    display: grid;
+    gap: 0.6rem;
+}
+
+.variation-form-row {
+    display: grid;
+    grid-template-columns: 3rem minmax(0, 1fr) 8rem 1.5rem;
+    align-items: center;
+    gap: 0.85rem;
+    height: 3.875rem;
+    padding: 0.35rem 1rem;
+    border: 1px solid #2b2b2b;
+    border-radius: 0.7rem;
+    background-color: #fff;
+}
+
+.variation-field {
+    min-width: 0;
+}
+
+.variation-form-row .variation-name-input {
+    width: 100%;
+    padding: 0.35rem 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+
+.variation-form-row .variation-name-input::placeholder {
+    color: #8a8085;
+    font-weight: 400;
+}
+
+.variation-image-field {
+    display: flex;
+    align-items: center;
+}
+
+.variation-form-row .variation-image {
+    width: 2rem;
+    height: 2rem;
+    margin: 0;
+    border-radius: 0.65rem;
+    border: 1px dashed #777;
+}
+
+.variation-form-row .variation-image .upload-placeholder .bi {
+    font-size: 0.7rem;
+}
+
+.variation-form-row .quantity-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.15rem;
+}
+
+.variation-form-row .quantity-field .form-label {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 400;
+}
+
+.variation-form-row .quantity-field .form-control {
+    width: 100%;
+    min-width: 0;
+    height: 1.8rem;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid #2b2b2b;
+    border-radius: 0.7rem;
+    font-size: 0.7rem;
+}
+
+.remove-variation-btn {
+    justify-self: end;
+    padding: 0.2rem;
+    color: var(--muted);
+}
+
+.remove-variation-btn:hover {
+    color: #c0262d;
+}
+
+@media (max-width: 480px) {
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+
+    .material-color-options {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .material-color-fields {
+        grid-template-columns: 1fr;
+    }
+
+    .material-requirement-card {
+        grid-template-columns: 7rem minmax(0, 1fr);
+        padding: 0.65rem 0.75rem;
+    }
+
+    .material-requirement-fields {
+        grid-column: 1 / -1;
+    }
+
+    .material-top {
+        grid-template-columns: 8rem 1fr;
+        gap: 0.75rem;
+    }
+
+    .material-top .upload-box {
+        height: 8.5rem;
+    }
+
+    .variation-form-row {
+        grid-template-columns: 2rem minmax(0, 1fr) 6rem 1.25rem;
+        gap: 0.5rem;
+        padding: 0.35rem 0.65rem;
+    }
+
+    .variation-form-row .variation-image {
+        width: 2rem;
+        height: 2rem;
+    }
 }
 
 /* ----- One card per checked color: image, name, quantity ----- */
