@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Transactions</title>
+  <link rel="stylesheet" href="Transactions.css" />
+  <script src="Transactions.js"></script>
+</head>
+<body data-page="transactions">
+  <main id="main" class="page">
+    <header class="page-header">
+      <h1 class="page-title">Transactions</h1>
+      <p class="page-subtitle">Customer purchase history</p>
+    </header>
+
+    <section class="filters" aria-label="Filters">
+      <select id="typeFilter" class="input select" aria-label="Filter by product type">
+        <option value="All">All Product Types</option>
+        <!-- Product types are loaded from the database -->
+      </select>
+
+      <div class="date-wrap">
+        <svg class="date-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <input type="date" id="dateFilter" class="input date-input" aria-label="Filter by date" />
+      </div>
+
+      <button type="button" id="clearDate" class="link-btn" hidden>Clear date</button>
+    </section>
+
+    <section class="table-card">
+      <table class="sales-table">
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <p id="tableMessage" class="table-message">Loading transactions…</p>
+    </section>
+  </main>
+  <script src="Navigation.js"></script>
+</body>
+</html>

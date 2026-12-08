@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Report Generation</title>
+  <link rel="stylesheet" href="Reports.css" />
+  <script src="Reports.js"></script>
+</head>
+<body data-page="report">
+  <main id="main" class="page">
+    <header class="page-header">
+      <div>
+        <h1>Report Generation</h1>
+        <p class="muted small">Monthly report · <span id="period-label">—</span></p>
+      </div>
+
+      <div class="filter" id="filter">
+        <button class="filter-btn" id="filter-btn" aria-expanded="false" aria-haspopup="true">
+          <svg class="icon accent" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+          <span class="muted">Filter</span>
+          <span id="filter-label">—</span>
+        </button>
+
+        <div class="filter-panel" id="filter-panel" hidden>
+          <div class="year-nav">
+            <button class="icon-btn" id="prev-year" aria-label="Previous year">
+              <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
+            </button>
+            <span class="year" id="draft-year"></span>
+            <button class="icon-btn" id="next-year" aria-label="Next year">
+              <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
+            </button>
+          </div>
+          <div class="month-grid" id="month-grid"></div>
+          <p class="muted tiny">Dotted months have recorded sales.</p>
+        </div>
+      </div>
+    </header>
+
+    <p class="status" id="status" role="status">Loading report…</p>
+
+    <div class="content" id="content" hidden>
+      <section class="kpi-grid" id="kpi-grid"></section>
+
+      <section class="mid-grid">
+        <article class="card">
+          <h2 id="donut-title">Revenue</h2>
+          <div id="donut"></div>
+        </article>
+        <article class="card">
+          <h2>Top Products</h2>
+          <p class="muted small" data-period></p>
+          <ol class="ranking" id="product-ranking"></ol>
+        </article>
+        <article class="card">
+          <h2>Top Customers</h2>
+          <p class="muted small" data-period></p>
+          <ol class="ranking" id="customer-ranking"></ol>
+        </article>
+      </section>
+
+      <article class="card">
+        <h2>Monthly Sales</h2>
+        <p class="muted small" data-period></p>
+        <div class="table-wrap">
+          <table class="sales-table">
+            <thead>
+              <tr><th>Date</th><th>Order</th><th>Customer</th><th class="num">Items</th><th class="num">Total</th></tr>
+            </thead>
+            <tbody id="sales-body"></tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+  </main>
+  <script src="Navigation.js"></script>
+</body>
+</html>

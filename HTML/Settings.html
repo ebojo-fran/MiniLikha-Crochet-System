@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Settings</title>
+  <link rel="stylesheet" href="Settings.css" />
+  <script src="Settings.js"></script>
+</head>
+<body data-page="settings">
+  <main id="main" class="settings">
+    <header class="settings__header">
+      <h1>Settings</h1>
+      <p class="muted">Profile, system configuration, and login history</p>
+    </header>
+
+    <div class="settings__grid">
+      <!-- Left column -->
+      <div class="stack">
+        <!-- Profile card -->
+        <section class="card" id="profile-card">
+          <div class="profile-head">
+            <div class="avatar" id="profile-avatar"></div>
+            <div>
+              <div class="profile-head__name" id="profile-name"></div>
+              <div class="muted" id="profile-email"></div>
+              <span class="badge" id="profile-role" hidden></span>
+            </div>
+          </div>
+
+          <h3 class="card__title">Edit Profile Details</h3>
+          <form id="profile-form" class="form" novalidate>
+            <div class="form__row">
+              <div>
+                <label for="firstName">First Name</label>
+                <input id="firstName" name="firstName" type="text" autocomplete="given-name" />
+              </div>
+              <div>
+                <label for="lastName">Last Name</label>
+                <input id="lastName" name="lastName" type="text" autocomplete="family-name" />
+              </div>
+            </div>
+            <div>
+              <label for="email">Email Address</label>
+              <input id="email" name="email" type="email" autocomplete="email" />
+            </div>
+            <div class="form__group">
+              <label>Change Account Password</label>
+              <div class="stack stack--tight">
+                <input id="currentPassword" name="currentPassword" type="password" placeholder="Current Password" autocomplete="current-password" />
+                <input id="newPassword" name="newPassword" type="password" placeholder="New Password" autocomplete="new-password" />
+              </div>
+            </div>
+            <p class="form__error" id="profile-error" role="alert" hidden></p>
+            <button type="submit" class="btn" id="profile-save">Save Account Changes</button>
+          </form>
+        </section>
+
+        <!-- System settings card -->
+        <section class="card">
+          <h3 class="card__title">System Settings</h3>
+          <div id="system-settings" class="list" aria-live="polite"></div>
+
+          <div class="subsection">
+            <div class="subsection__title">Notification Preferences</div>
+            <div id="notification-settings" class="list" aria-live="polite"></div>
+          </div>
+
+          <div class="subsection">
+            <div class="subsection__title">Security</div>
+            <div id="security-settings" class="list" aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right column -->
+      <div class="stack">
+        <section class="card">
+          <h3 class="card__title card__title--tight">Login History</h3>
+          <p class="small muted" id="history-subtitle"></p>
+          <p class="small accent" id="history-email"></p>
+          <ul class="history" id="login-history" aria-live="polite"></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="Navigation.js"></script>
+</body>
+</html>

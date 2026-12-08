@@ -639,8 +639,6 @@ function syncMaterialColorFields() {
             renderMaterialColorFields(color);
         }
     });
-
-    syncMaterialRequirementColorOptions();
 }
 
 function syncMaterialRequirementColorOptions() {
@@ -742,85 +740,167 @@ function getSelectedMaterialColors() {
         .map(function (checkbox) { return checkbox.value; });
 }
 
+// Unit for a material: the chosen color's own unit if it has one, otherwise the material's unit
+function getMaterialUnit(material, colorName) {
+    const color = material.colors.find(function (item) { return item.name === colorName; });
+    return (color && color.unit) || material.unit || "";
+}
+
+let materialRowSequence = 0;
+
+// One card per checked material. Inside it, one row per color (color drop-down + Quantity + unit).
 function renderMaterialRequirement(material) {
-    const saved = materialRequirementValues.get(material.id) || { quantity: 0, unit: material.unit || "", color: "" };
+    const safeId = material.id.replace(/[^a-zA-Z0-9_-]/g, "-");
+    let rowsState = materialRequirementValues.get(material.id);
+    if (!rowsState || rowsState.length === 0) {
+        rowsState = [{
+            color: material.colors.length === 1 ? material.colors[0].name : "",
+            quantity: "0"
+        }];
+    }
+    materialRequirementValues.set(material.id, rowsState);
 
     const card = document.createElement("div");
     card.className = "material-requirement-card";
     card.dataset.materialId = material.id;
 
-    const colorSelect = document.createElement("select");
-    colorSelect.className = "material-requirement-color";
-    colorSelect.setAttribute("aria-label", "Select color for " + material.name);
-
-    const colorPlaceholder = document.createElement("option");
-    colorPlaceholder.value = "";
-    colorPlaceholder.textContent = "Select Color";
-    colorPlaceholder.disabled = true;
-    colorSelect.appendChild(colorPlaceholder);
-
-    getSelectedMaterialColors().forEach(function (color) {
-        const option = document.createElement("option");
-        option.value = color;
-        option.textContent = color;
-        colorSelect.appendChild(option);
-    });
-    if (saved.color) {
-        colorSelect.value = saved.color;
-    }
+    // Card header: material name + "Add Color"
+    const header = document.createElement("div");
+    header.className = "material-requirement-header";
 
     const name = document.createElement("span");
     name.className = "material-requirement-name";
+    name.id = "material-name-" + safeId;
     name.textContent = material.name;
 
-    const fields = document.createElement("div");
-    fields.className = "material-requirement-fields";
+    const addColorBtn = document.createElement("button");
+    addColorBtn.type = "button";
+    addColorBtn.className = "add-link";
+    addColorBtn.textContent = "Add Color";
+    addColorBtn.setAttribute("aria-label", "Add another color of " + material.name);
 
-    const quantityField = document.createElement("div");
-    quantityField.className = "material-requirement-field";
-    const quantityLabel = document.createElement("label");
-    quantityLabel.textContent = "Quantity";
-    quantityLabel.htmlFor = "material-required-quantity-" + material.id.replace(/[^a-zA-Z0-9_-]/g, "-");
-    const quantityInput = document.createElement("input");
-    quantityInput.type = "number";
-    quantityInput.id = quantityLabel.htmlFor;
-    quantityInput.min = "0";
-    quantityInput.step = "1";
-    quantityInput.value = String(saved.quantity);
+    header.append(name, addColorBtn);
 
-    const unitField = document.createElement("div");
-    unitField.className = "material-requirement-field";
-    const unitLabel = document.createElement("label");
-    unitLabel.textContent = "Unit";
-    unitLabel.htmlFor = "material-required-unit-" + material.id.replace(/[^a-zA-Z0-9_-]/g, "-");
-    const unitInput = document.createElement("input");
-    unitInput.type = "text";
-    unitInput.id = unitLabel.htmlFor;
-    unitInput.placeholder = "Unit";
-    unitInput.maxLength = 20;
-    unitInput.value = saved.unit;
+    const rowList = document.createElement("div");
+    rowList.className = "material-color-rows";
 
-    colorSelect.addEventListener("change", function () {
-        const current = materialRequirementValues.get(material.id) || { quantity: quantityInput.value, unit: unitInput.value, color: "" };
-        current.color = colorSelect.value;
-        materialRequirementValues.set(material.id, current);
+    // Shows the remove button on every row once there is more than one.
+    // "Add Color" has no limit, and any color can be picked in any row.
+    function refreshCard() {
+        Array.from(rowList.children).forEach(function (rowElement) {
+            rowElement.querySelector(".remove-material-color").hidden = rowsState.length === 1;
+        });
+    }
+
+    function addRow(state) {
+        materialRowSequence += 1;
+        const rowId = safeId + "-" + materialRowSequence;
+
+        const row = document.createElement("div");
+        row.className = "material-color-row";
+
+        // Color
+        const colorField = document.createElement("div");
+        colorField.className = "material-requirement-field material-color-field";
+        const colorLabel = document.createElement("label");
+        colorLabel.className = "form-label";
+        colorLabel.htmlFor = "material-required-color-" + rowId;
+        colorLabel.textContent = "Color";
+        const colorSelect = document.createElement("select");
+        colorSelect.className = "form-select material-requirement-color";
+        colorSelect.id = colorLabel.htmlFor;
+        colorSelect.setAttribute("aria-describedby", name.id);
+
+        if (material.colors.length === 0) {
+            colorSelect.appendChild(new Option("No colors set", ""));
+            colorSelect.disabled = true;
+        } else {
+            const placeholder = new Option("Select Color", "");
+            placeholder.disabled = true;
+            colorSelect.appendChild(placeholder);
+            material.colors.forEach(function (color) {
+                colorSelect.appendChild(new Option(color.name, color.name));
+            });
+            colorSelect.value = state.color || "";
+        }
+        colorField.append(colorLabel, colorSelect);
+
+        // Quantity + unit
+        const quantityField = document.createElement("div");
+        quantityField.className = "material-requirement-field";
+        const quantityLabel = document.createElement("label");
+        quantityLabel.className = "form-label";
+        quantityLabel.htmlFor = "material-required-quantity-" + rowId;
+        quantityLabel.textContent = "Quantity";
+
+        const quantityRow = document.createElement("div");
+        quantityRow.className = "material-quantity-row";
+        const quantityInput = document.createElement("input");
+        quantityInput.type = "number";
+        quantityInput.className = "form-control";
+        quantityInput.id = quantityLabel.htmlFor;
+        quantityInput.min = "0";
+        quantityInput.step = "any";
+        quantityInput.value = String(state.quantity);
+        quantityInput.setAttribute("aria-describedby", name.id);
+
+        const unitText = document.createElement("span");
+        unitText.className = "material-unit";
+
+        function updateUnit() {
+            const unit = getMaterialUnit(material, colorSelect.value);
+            unitText.textContent = unit || "No unit";
+            unitText.classList.toggle("is-missing", !unit);
+            unitText.title = unit ? "" : "No unit set for this material in Raw Materials";
+        }
+        updateUnit();
+
+        quantityRow.append(quantityInput, unitText);
+        quantityField.append(quantityLabel, quantityRow);
+
+        // Remove this color row
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "btn remove-material-color";
+        removeBtn.setAttribute("aria-label", "Remove this color of " + material.name);
+        removeBtn.title = "Remove color";
+        removeBtn.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+
+        colorSelect.addEventListener("change", function () {
+            state.color = colorSelect.value;
+            updateUnit();
+            refreshCard();
+        });
+        quantityInput.addEventListener("input", function () {
+            state.quantity = quantityInput.value;
+        });
+        removeBtn.addEventListener("click", function () {
+            const index = rowsState.indexOf(state);
+            if (index >= 0) {
+                rowsState.splice(index, 1);
+            }
+            row.remove();
+            refreshCard();
+            addColorBtn.focus();
+        });
+
+        row.append(colorField, quantityField, removeBtn);
+        rowList.appendChild(row);
+        return colorSelect;
+    }
+
+    addColorBtn.addEventListener("click", function () {
+        const state = { color: "", quantity: "0" };
+        rowsState.push(state);
+        const select = addRow(state);
+        refreshCard();
+        select.focus();
     });
-    quantityInput.addEventListener("input", function () {
-        const current = materialRequirementValues.get(material.id) || { quantity: 0, unit: unitInput.value, color: colorSelect.value };
-        current.quantity = quantityInput.value;
-        materialRequirementValues.set(material.id, current);
-    });
-    unitInput.addEventListener("input", function () {
-        const current = materialRequirementValues.get(material.id) || { quantity: quantityInput.value, unit: "", color: colorSelect.value };
-        current.unit = unitInput.value;
-        materialRequirementValues.set(material.id, current);
-    });
 
-    quantityField.append(quantityLabel, quantityInput);
-    unitField.append(unitLabel, unitInput);
-    fields.append(quantityField, unitField);
-    card.append(colorSelect, name, fields);
+    rowsState.forEach(addRow);
+    card.append(header, rowList);
     materialRequirements.appendChild(card);
+    refreshCard();
 }
 
 function syncMaterialRequirements() {
@@ -831,6 +911,7 @@ function syncMaterialRequirements() {
 
     Array.from(materialRequirements.children).forEach(function (card) {
         if (!selectedIds.has(card.dataset.materialId)) {
+            materialRequirementValues.delete(card.dataset.materialId);
             card.remove();
         }
     });
@@ -879,6 +960,106 @@ function renderRawMaterials() {
     });
 }
 
+// Column(s) of raw_materials that hold a material's colors. The first one that has
+// colors wins; any other column whose name mentions "variation" or "color" is tried after.
+const MATERIAL_COLOR_COLUMNS = [
+    "materials_variation",
+    "materials_variations",
+    "material_variation",
+    "material_variations"
+];
+const COLOR_NAME_KEYS = [
+    "name", "color", "colour", "color_name", "variation", "variation_name",
+    "materials_variation", "material_variation", "value", "label"
+];
+
+// Turns whatever is stored in the column into a list of { name, unit }.
+// Handles JSON arrays/objects, Postgres array text like {Pink,Yellow}, and "Pink, Yellow".
+function parseMaterialColors(value) {
+    const colors = [];
+    const seen = new Set();
+
+    function addColor(name, unit) {
+        const clean = String(name === null || name === undefined ? "" : name)
+            .trim()
+            .replace(/^"(.*)"$/, "$1")
+            .trim();
+        if (!clean || seen.has(clean.toLowerCase())) {
+            return;
+        }
+        seen.add(clean.toLowerCase());
+        colors.push({ name: clean, unit: String(unit || "").trim() });
+    }
+
+    function addItem(item) {
+        if (item === null || item === undefined) {
+            return;
+        }
+        if (typeof item !== "object") {
+            addColor(item, "");
+            return;
+        }
+        const nameKey = COLOR_NAME_KEYS.find(function (key) {
+            return item[key] !== null && item[key] !== undefined && String(item[key]).trim();
+        });
+        if (nameKey) {
+            addColor(item[nameKey], item.unit || item.material_unit);
+        }
+    }
+
+    if (typeof value === "string") {
+        const text = value.trim();
+        if (text.startsWith("[") || text.startsWith("{")) {
+            try {
+                value = JSON.parse(text);
+            } catch (error) {
+                // Postgres array text: {Pink,"Light Blue"}
+                value = text.replace(/^\{|\}$/g, "").split(",");
+            }
+        } else {
+            value = text.split(",");
+        }
+    }
+
+    if (Array.isArray(value)) {
+        value.forEach(addItem);
+    } else if (value && typeof value === "object") {
+        const hasNameKey = COLOR_NAME_KEYS.some(function (key) { return key in value; });
+        if (hasNameKey) {
+            addItem(value);
+        } else {
+            // A map such as { "Pink": { "unit": "skein" }, "Yellow": 5 }
+            Object.keys(value).forEach(function (key) {
+                const entry = value[key];
+                addColor(key, entry && typeof entry === "object" ? entry.unit : "");
+            });
+        }
+    }
+
+    return colors;
+}
+
+function getRawMaterialColors(row) {
+    const extraColumns = Object.keys(row).filter(function (key) {
+        return /variation|colou?r/i.test(key) && !MATERIAL_COLOR_COLUMNS.includes(key);
+    });
+    const columns = MATERIAL_COLOR_COLUMNS.concat(extraColumns);
+
+    for (const column of columns) {
+        if (row[column] === null || row[column] === undefined) {
+            continue;
+        }
+        const colors = parseMaterialColors(row[column]);
+        if (colors.length > 0) {
+            return colors;
+        }
+    }
+
+    // Shows exactly what Supabase sent, to make a missing column easy to spot (F12 > Console)
+    console.warn("No colors found for raw material:", row);
+    return [];
+}
+
 async function loadRawMaterials() {
     materialOptions.textContent = "Loading raw materials...";
     try {
@@ -888,10 +1069,13 @@ async function loadRawMaterials() {
             const unitField = ["unit", "material_unit", "unit_of_measure"].find(function (field) {
                 return row[field] !== null && row[field] !== undefined && String(row[field]).trim();
             });
+            const colors = getRawMaterialColors(row);
+            const colorUnit = colors.find(function (color) { return color.unit; });
             return {
                 id: getRawMaterialId(row, name, index),
                 name: name,
-                unit: unitField ? String(row[unitField]).trim() : ""
+                unit: unitField ? String(row[unitField]).trim() : (colorUnit ? colorUnit.unit : ""),
+                colors: colors
             };
         });
         renderRawMaterials();

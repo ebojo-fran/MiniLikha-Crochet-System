@@ -257,6 +257,21 @@ function closeLowStock() {
     button.setAttribute("aria-expanded", "false");
 }
 
+function setNavExpanded(expanded, persist) {
+    document.body.classList.toggle("nav-expanded", expanded);
+    const navToggle = document.querySelector(".logo-btn");
+    if (navToggle) {
+        navToggle.setAttribute("aria-expanded", String(expanded));
+    }
+    if (persist) {
+        try {
+            localStorage.setItem("navExpanded", String(expanded));
+        } catch (error) {
+            // The sidebar state still updates when storage is unavailable.
+        }
+    }
+}
+
 function bindNavigation() {
     const currentPage = document.body.dataset.page;
     const sidebar = document.getElementById("mySidenav");
@@ -265,6 +280,7 @@ function bindNavigation() {
     sidebar.querySelectorAll("a[data-page]").forEach((link) => {
         const active = link.dataset.page === currentPage;
         link.classList.toggle("active", active);
+        if (link.dataset.label) link.title = link.dataset.label;
         if (active) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
     });
@@ -272,12 +288,23 @@ function bindNavigation() {
     if (navigationEventsBound) return;
     navigationEventsBound = true;
 
+    sidebar.addEventListener("mouseenter", () => setNavExpanded(true, false));
+    sidebar.addEventListener("click", (event) => {
+        if (event.target instanceof Element && event.target.closest("a[data-page]")) {
+            setNavExpanded(false, true);
+        }
+    });
+
     try {
         if (localStorage.getItem("navExpanded") === "true") {
             document.body.classList.add("nav-expanded");
         }
     } catch (error) {
         // Navigation still works when storage is unavailable.
+    }
+    const navToggle = document.querySelector(".logo-btn");
+    if (navToggle) {
+        navToggle.setAttribute("aria-expanded", String(document.body.classList.contains("nav-expanded")));
     }
 
     let email = "user@gmail.com";
@@ -343,12 +370,7 @@ async function loadNavigation() {
 }
 
 window.toggleNav = function () {
-    document.body.classList.toggle("nav-expanded");
-    try {
-        localStorage.setItem("navExpanded", String(document.body.classList.contains("nav-expanded")));
-    } catch (error) {
-        // The sidebar toggle remains available without persistent storage.
-    }
+    setNavExpanded(!document.body.classList.contains("nav-expanded"), true);
 };
 
 window.toggleLowStock = function () {
