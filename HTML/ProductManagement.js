@@ -1,3 +1,5 @@
+import { getProducedUnitIncrease, saveProducedStock } from "../src/lib/materialConsumption.js";
+
 "use strict";
 
 const SUPABASE_URL = "https://gvxhztjsotpneidmicze.supabase.co";
@@ -6,6 +8,7 @@ const SUPABASE_STORAGE_URL = SUPABASE_URL + "/storage/v1";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_aQAzfvCKEUWsGko72FSRSQ_83lQ4fIA";
 const PRODUCT_TABLE = "product_management";
 const FINISHED_GOODS_TABLE = "finished_goods";
+const MATERIALS_REQUIRED_TABLE = "materials_required";
 const PRODUCT_IMAGE_BUCKET = "product-images";
 const MAX_PRODUCT_IMAGE_SIZE = 5 * 1024 * 1024;
 const PRODUCT_IMAGE_EXTENSIONS = new Map([
@@ -88,7 +91,12 @@ let productPendingDelete = null; // the product waiting for delete confirmation
 let menuProduct = null;          // the product whose kebab menu is open
 let menuButton = null;
 let rawMaterials = [];
+let rawMaterialsLoadError = null;
+let rawMaterialsLoadPromise = Promise.resolve();
 const materialRequirementValues = new Map();
+let materialRequirementsLoadGeneration = 0;
+let materialRequirementsLoadError = null;
+let materialRequirementsLoadPromise = Promise.resolve();
 let materialColors = [
     "Pink", "Red", "Orange", "Yellow", "Green", "Blue",
     "Light Blue", "Purple", "Brown", "Default", "White", "Grey"
@@ -641,35 +649,6 @@ function syncMaterialColorFields() {
     });
 }
 
-function syncMaterialRequirementColorOptions() {
-    const colors = getSelectedMaterialColors();
-    materialRequirements.querySelectorAll(".material-requirement-card").forEach(function (card) {
-        const select = card.querySelector(".material-requirement-color");
-        if (!select) {
-            return;
-        }
-
-        const currentValue = select.value;
-        select.replaceChildren();
-        const placeholder = document.createElement("option");
-        placeholder.value = "";
-        placeholder.textContent = "Select Color";
-        placeholder.disabled = true;
-        select.appendChild(placeholder);
-        colors.forEach(function (color) {
-            const option = document.createElement("option");
-            option.value = color;
-            option.textContent = color;
-            select.appendChild(option);
-        });
-        if (colors.includes(currentValue)) {
-            select.value = currentValue;
-        } else {
-            select.value = "";
-        }
-    });
-}
-
 function addMaterialColor() {
     const color = newMaterialColorInput.value.trim();
     if (!color) {
@@ -784,8 +763,6 @@ function renderMaterialRequirement(material) {
     const rowList = document.createElement("div");
     rowList.className = "material-color-rows";
 
-    // Shows the remove button on every row once there is more than one.
-    // "Add Color" has no limit, and any color can be picked in any row.
     function refreshCard() {
         Array.from(rowList.children).forEach(function (rowElement) {
             rowElement.querySelector(".remove-material-color").hidden = rowsState.length === 1;
@@ -960,8 +937,6 @@ function renderRawMaterials() {
     });
 }
 
-// Column(s) of raw_materials that hold a material's colors. The first one that has
-// colors wins; any other column whose name mentions "variation" or "color" is tried after.
 const MATERIAL_COLOR_COLUMNS = [
     "materials_variation",
     "materials_variations",
@@ -973,8 +948,6 @@ const COLOR_NAME_KEYS = [
     "materials_variation", "material_variation", "value", "label"
 ];
 
-// Turns whatever is stored in the column into a list of { name, unit }.
-// Handles JSON arrays/objects, Postgres array text like {Pink,Yellow}, and "Pink, Yellow".
 function parseMaterialColors(value) {
     const colors = [];
     const seen = new Set();
@@ -1013,7 +986,6 @@ function parseMaterialColors(value) {
             try {
                 value = JSON.parse(text);
             } catch (error) {
-                // Postgres array text: {Pink,"Light Blue"}
                 value = text.replace(/^\{|\}$/g, "").split(",");
             }
         } else {
@@ -1028,7 +1000,6 @@ function parseMaterialColors(value) {
         if (hasNameKey) {
             addItem(value);
         } else {
-            // A map such as { "Pink": { "unit": "skein" }, "Yellow": 5 }
             Object.keys(value).forEach(function (key) {
                 const entry = value[key];
                 addColor(key, entry && typeof entry === "object" ? entry.unit : "");
@@ -1055,13 +1026,13 @@ function getRawMaterialColors(row) {
         }
     }
 
-    // Shows exactly what Supabase sent, to make a missing column easy to spot (F12 > Console)
     console.warn("No colors found for raw material:", row);
     return [];
 }
 
 async function loadRawMaterials() {
     materialOptions.textContent = "Loading raw materials...";
+    rawMaterialsLoadError = null;
     try {
         const rows = await requestRawMaterials();
         rawMaterials = rows.map(function (row, index) {
@@ -1080,6 +1051,7 @@ async function loadRawMaterials() {
         });
         renderRawMaterials();
     } catch (error) {
+        rawMaterialsLoadError = error;
         rawMaterials = [];
         materialOptions.replaceChildren();
         const failed = document.createElement("p");
@@ -1088,6 +1060,141 @@ async function loadRawMaterials() {
         materialOptions.appendChild(failed);
         console.error(error);
     }
+}
+
+function collectMaterialRequirements(productId) {
+    const rows = [];
+
+    materialRequirementValues.forEach(function (entries, materialId) {
+        const material = rawMaterials.find(function (item) {
+            return String(item.id) === String(materialId);
+        });
+        if (!material || !Array.isArray(entries)) {
+            return;
+        }
+
+        entries.forEach(function (entry) {
+            const color = entry.color ? String(entry.color).trim() : "";
+            const rawQty = entry.quantity;
+            const hasQuantity = rawQty !== "" && rawQty !== null && rawQty !== undefined;
+            const quantity = Number(rawQty);
+
+            if (!color && (!hasQuantity || !Number.isFinite(quantity) || quantity <= 0)) {
+                return;
+            }
+
+            const resolvedUnit = getMaterialUnit(material, color) || "pcs";
+            rows.push({
+                product_id: productId,
+                material_id: String(material.id),
+                material_name: material.name,
+                color: color || null,
+                quantity_required: Number.isFinite(quantity) && quantity >= 0 ? Math.trunc(quantity) : 0,
+                unit: resolvedUnit
+            });
+        });
+    });
+
+    return rows;
+}
+
+async function syncMaterialsRequirements(productId) {
+    const payload = collectMaterialRequirements(productId);
+
+    const deleteUrl = new URL(MATERIALS_REQUIRED_TABLE, SUPABASE_REST_URL);
+    deleteUrl.searchParams.set("product_id", "eq." + productId);
+
+    const deleteResponse = await fetch(deleteUrl, {
+        method: "DELETE",
+        headers: {
+            ...getApiHeaders(),
+            Accept: "application/json"
+        }
+    });
+
+    if (!deleteResponse.ok) {
+        throw await getResponseError(deleteResponse);
+    }
+
+    if (payload.length === 0) {
+        return [];
+    }
+
+    const insertUrl = new URL(MATERIALS_REQUIRED_TABLE, SUPABASE_REST_URL);
+    const insertResponse = await fetch(insertUrl, {
+        method: "POST",
+        headers: {
+            ...getApiHeaders(),
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            Prefer: "return=representation"
+        },
+        body: JSON.stringify(payload)
+    });
+
+    if (!insertResponse.ok) {
+        throw await getResponseError(insertResponse);
+    }
+
+    return await insertResponse.json();
+}
+
+async function loadProductMaterialRequirements(productId, requestGeneration) {
+    materialRequirementValues.clear();
+    materialOptions.querySelectorAll('input[type="checkbox"]').forEach(function (checkbox) {
+        checkbox.checked = false;
+    });
+    if (materialRequirements) {
+        materialRequirements.replaceChildren();
+    }
+
+    const url = new URL(MATERIALS_REQUIRED_TABLE, SUPABASE_REST_URL);
+    url.searchParams.set("select", "material_id,material_name,color,quantity_required,unit");
+    url.searchParams.set("product_id", "eq." + productId);
+    url.searchParams.set("order", "requirement_id.asc");
+
+    const response = await fetch(url, {
+        headers: {
+            ...getApiHeaders(),
+            Accept: "application/json"
+        }
+    });
+
+    if (!response.ok) {
+        throw await getResponseError(response);
+    }
+
+    const rows = await response.json();
+    if (requestGeneration !== materialRequirementsLoadGeneration) {
+        return;
+    }
+    if (!Array.isArray(rows) || rows.length === 0) {
+        return;
+    }
+
+    rows.forEach(function (row) {
+        const matchedMaterial = rawMaterials.find(function (m) {
+            return String(m.id) === String(row.material_id) ||
+                m.name.toLowerCase() === String(row.material_name || "").toLowerCase();
+        });
+        const key = matchedMaterial ? matchedMaterial.id : String(row.material_id);
+        const list = materialRequirementValues.get(key) || [];
+        list.push({
+            color: row.color || "",
+            quantity: row.quantity_required !== null && row.quantity_required !== undefined
+                ? String(row.quantity_required)
+                : "0"
+        });
+        materialRequirementValues.set(key, list);
+
+        const checkbox = Array.from(materialOptions.querySelectorAll('input[type="checkbox"]'))
+            .find(function (input) { return String(input.value) === String(key); });
+        if (checkbox) {
+            checkbox.checked = true;
+        }
+    });
+
+    syncMaterialRequirements();
 }
 
 async function syncFinishedGoods(productId, variationRows) {
@@ -1634,6 +1741,9 @@ function setSaveLabel() {
 // Puts the popup back to a blank "Add New Product" form
 function resetProductForm() {
     editingProduct = null;
+    materialRequirementsLoadGeneration += 1;
+    materialRequirementsLoadError = null;
+    materialRequirementsLoadPromise = Promise.resolve();
     productForm.reset();
     clearImagePreview();
     resetVariations();
@@ -1687,6 +1797,21 @@ function openEditDialog(product) {
     }
 
     applyVariations(getProductVariations(product));
+    materialRequirementsLoadError = null;
+    const requestGeneration = ++materialRequirementsLoadGeneration;
+    materialRequirementsLoadPromise = rawMaterialsLoadPromise
+        .then(function () {
+            if (rawMaterialsLoadError) {
+                throw rawMaterialsLoadError;
+            }
+            return loadProductMaterialRequirements(product.product_id, requestGeneration);
+        })
+        .catch(function (error) {
+            if (requestGeneration === materialRequirementsLoadGeneration) {
+                materialRequirementsLoadError = error;
+                console.error(error);
+            }
+        });
 
     showProductTab();
     productDialog.showModal();
@@ -1788,6 +1913,18 @@ async function saveProduct(event) {
         }
 
         const variationRows = [];
+        const producedUnits = getProducedUnitIncrease(
+            isEdit && Array.isArray(editingProduct.finished_goods) ? editingProduct.finished_goods : [],
+            variations
+        );
+        await rawMaterialsLoadPromise;
+        if (producedUnits > 0 && rawMaterialsLoadError) {
+            throw new Error("Raw materials could not be loaded, so production was not saved. " + rawMaterialsLoadError.message);
+        }
+        await materialRequirementsLoadPromise;
+        if (materialRequirementsLoadError) {
+            throw new Error("Saved material requirements could not be loaded, so changes were not saved. " + materialRequirementsLoadError.message);
+        }
         for (const variation of variations) {
             let image = variation.existingImage;
             if (variation.file) {
@@ -1839,7 +1976,15 @@ async function saveProduct(event) {
         if (isEdit && String(savedProduct.product_id) !== String(editedProductId)) {
             throw new Error("Supabase returned a different product after the update. The product list was not changed.");
         }
-        const savedFinishedGoods = await syncFinishedGoods(savedProduct.product_id, variationRows);
+        await syncMaterialsRequirements(savedProduct.product_id);
+        const savedFinishedGoods = await saveProducedStock(
+            savedProduct.product_id,
+            producedUnits,
+            function () {
+                return syncFinishedGoods(savedProduct.product_id, variationRows);
+            },
+            collectMaterialRequirements(savedProduct.product_id)
+        );
         savedProduct.finished_goods = savedFinishedGoods;
 
         const newUrls = collectImageUrls(savedProduct);
@@ -2159,4 +2304,4 @@ window.addEventListener("resize", closeRowMenu);
 window.addEventListener("scroll", closeRowMenu, true);
 
 loadProducts();
-loadRawMaterials();
+rawMaterialsLoadPromise = loadRawMaterials();

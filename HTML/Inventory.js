@@ -1,11 +1,14 @@
 import { mountNavigation } from './navigationClient.js';
 import { supabase } from '../src/lib/supabaseClient.js';
+import { getProducedUnitIncrease } from '../src/lib/materialConsumption.js';
 
 const API = {
   base: '/api',
   products: '/products',
   materials: '/raw-materials',
 };
+
+const MATERIALS_REQUIRED_TABLE = 'materials_required';
 
 async function request(path, options = {}) {
   const response = await fetch(API.base + path, {
@@ -341,16 +344,206 @@ function render() {
   renderTable();
 }
 
+/* --------------------- Raw Material Stock Deduction ---------------- */
+async function deductRawMaterialsForProduction(productId, producedUnits) {
+  const units = Number(producedUnits) || 0;
+  if (units <= 0) return;
+
+  const { data: requirements, error: reqError } = await supabase
+    .from(MATERIALS_REQUIRED_TABLE)
+    .select('material_id,material_name,color,quantity_required')
+    .eq('product_id', productId);
+
+  if (reqError) throw reqError;
+  if (!Array.isArray(requirements) || requirements.length === 0) return;
+
+  const { data: rawRows, error: rawError } = await supabase
+    .from('raw_materials')
+    .select('*');
+
+  if (rawError) throw rawError;
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return;
+
+  for (const req of requirements) {
+    const qtyPerUnit = Number(req.quantity_required) || 0;
+    const totalToDeduct = qtyPerUnit * units;
+    if (totalToDeduct <= 0) continue;
+
+    const reqId = String(req.material_id ?? '').trim();
+    const reqName = String(req.material_name ?? '').trim().toLowerCase();
+    const reqColor = String(req.color ?? '').trim().toLowerCase();
+
+    // Find matching raw_materials row(s) by id first, then by material_name / name
+    let candidates = rawRows.filter(row => {
+      const idField = findField(row, ['id', 'raw_material_id', 'material_id', 'material_sku', 'sku']);
+      return idField && String(row[idField]).trim() === reqId;
+    });
+
+    if (candidates.length === 0 && reqName) {
+      candidates = rawRows.filter(row => {
+        const nameField = findField(row, ['material_name', 'name', 'raw_material_name', 'item_name']);
+        return nameField && String(row[nameField] ?? '').trim().toLowerCase() === reqName;
+      });
+    }
+
+    if (candidates.length === 0) continue;
+
+    // Prefer a row whose color/variation column matches req.color when multiple rows share the material
+    let targetRow = candidates[0];
+    if (reqColor && candidates.length > 1) {
+      const colorMatch = candidates.find(row => {
+        const varField = findField(row, ['color', 'material_variation', 'variation_name', 'variant_name', 'variation']);
+        if (!varField) return false;
+        const val = String(row[varField] ?? '').toLowerCase();
+        return val === reqColor || val.split(',').map(s => s.trim()).includes(reqColor);
+      });
+      if (colorMatch) targetRow = colorMatch;
+    }
+
+    const pkField = findField(targetRow, ['id', 'raw_material_id', 'material_id']);
+    const stockField = findField(targetRow, [
+      'variation_quantity', 'current_stock', 'currentStock', 'material_stock',
+      'stock', 'quantity', 'material_quantity', 'stock_quantity', 'quantity_in_stock',
+    ]);
+    if (!pkField || !stockField) continue;
+
+    const currentRowStock = Number(targetRow[stockField]) || 0;
+    const newRowStock = Math.max(0, currentRowStock - totalToDeduct);
+    targetRow[stockField] = newRowStock;
+
+    const patch = { [stockField]: newRowStock };
+
+    // Also update nested variations JSON array if the table stores per-color stock inside `variations`
+    const variationsField = findField(targetRow, ['variations', 'material_variations']);
+    if (variationsField && targetRow[variationsField] != null) {
+      let parsedVariations = targetRow[variationsField];
+      const wasString = typeof parsedVariations === 'string';
+      if (wasString) {
+        try {
+          parsedVariations = JSON.parse(parsedVariations);
+        } catch (e) {
+          parsedVariations = null;
+        }
+      }
+
+      if (Array.isArray(parsedVariations) && parsedVariations.length > 0) {
+        let deductedInVariation = false;
+        const updatedVariations = parsedVariations.map(v => {
+          const vName = String(v.name ?? v.variation_name ?? v.variant_name ?? '').trim().toLowerCase();
+          if (!deductedInVariation && (!reqColor || vName === reqColor)) {
+            deductedInVariation = true;
+            const prev = Number(v.stock ?? v.quantity ?? v.variation_quantity) || 0;
+            const next = Math.max(0, prev - totalToDeduct);
+            return {
+              ...v,
+              ...(v.stock !== undefined ? { stock: next } : {}),
+              ...(v.quantity !== undefined ? { quantity: next } : {}),
+              ...(v.variation_quantity !== undefined ? { variation_quantity: next } : {}),
+            };
+          }
+          return v;
+        });
+
+        if (deductedInVariation) {
+          const summed = updatedVariations.reduce(
+            (sum, v) => sum + (Number(v.stock ?? v.quantity ?? v.variation_quantity) || 0),
+            0
+          );
+          targetRow[stockField] = summed;
+          patch[stockField] = summed;
+          targetRow[variationsField] = wasString ? JSON.stringify(updatedVariations) : updatedVariations;
+          patch[variationsField] = targetRow[variationsField];
+        }
+      }
+    }
+
+    const reorderField = findField(targetRow, [
+      're-order_level', 'reorder_level', 'reorderLevel', 'low_stock_threshold',
+      'lowstock_threshold', 'lowstock_thereshold', 'min_stock', 'minStock',
+    ]);
+    const statusField = findField(targetRow, ['status', 'material_status']);
+    if (statusField) {
+      const reorderLevel = reorderField ? Number(targetRow[reorderField]) || 0 : 0;
+      const newStatus = getStockStatus(patch[stockField], reorderLevel);
+      targetRow[statusField] = newStatus;
+      patch[statusField] = newStatus;
+    }
+
+    const { error: updateError } = await supabase
+      .from('raw_materials')
+      .update(patch)
+      .eq(pkField, targetRow[pkField]);
+
+    if (updateError) throw updateError;
+  }
+
+  // Reload raw materials in memory so switching to the Raw Materials tab shows updated stock immediately
+  const { data: refreshedMaterials, error: refreshError } = await supabase
+    .from('raw_materials')
+    .select('*');
+  if (!refreshError && Array.isArray(refreshedMaterials)) {
+    state.materials = refreshedMaterials.map(normalizeRawMaterial);
+    state.materialCategories = [...new Set(state.materials.map(material => material.category))].sort();
+  }
+}
+
+async function persistFinishedGoodsVariations(productId, variations) {
+  const existingRows = variations.filter(v => Number.isFinite(Number(v.id)));
+  const newRows = variations.filter(v => !Number.isFinite(Number(v.id)));
+
+  for (const v of existingRows) {
+    const { error } = await supabase
+      .from('finished_goods')
+      .update({
+        variation_name: v.name,
+        variation_quantity: v.stock,
+      })
+      .eq('id', Number(v.id));
+    if (error) throw error;
+  }
+
+  if (newRows.length > 0) {
+    const insertPayload = newRows.map(v => ({
+      product_id: Number(productId),
+      variation_name: v.name,
+      variation_quantity: v.stock,
+      variation_image: v.image || null,
+    }));
+    const { data: inserted, error } = await supabase
+      .from('finished_goods')
+      .insert(insertPayload)
+      .select('id,product_id,variation_name,variation_quantity,variation_image');
+    if (error) throw error;
+
+    let idx = 0;
+    return variations.map(v => {
+      if (Number.isFinite(Number(v.id))) return v;
+      const saved = inserted?.[idx++];
+      return saved
+        ? { id: saved.id, name: saved.variation_name, stock: Number(saved.variation_quantity) || 0, image: saved.variation_image || null }
+        : v;
+    });
+  }
+
+  return variations;
+}
+
 /* ----------------------------- Saving ------------------------------ */
 async function saveOwner(owner, variations) {
   const total = variations.reduce((sum, v) => sum + v.stock, 0);
 
   if (owner.kind === 'product') {
-    const payload = { ...owner.item, variations, stock: total };
-    const saved = await request(`${API.products}/${encodeURIComponent(owner.item.sku)}`, {
-      method: 'PUT', body: JSON.stringify(payload),
-    });
-    replaceItem(state.products, 'sku', saved || payload);
+    const producedUnits = getProducedUnitIncrease(owner.item.variations, variations);
+    const savedVariations = await persistFinishedGoodsVariations(owner.item.productId, variations);
+
+    await deductRawMaterialsForProduction(owner.item.productId, producedUnits);
+
+    const updatedProduct = {
+      ...owner.item,
+      variations: savedVariations,
+      stock: total,
+    };
+    replaceItem(state.products, 'sku', updatedProduct);
   } else {
     const updatedItem = {
       ...owner.item,
@@ -422,8 +615,16 @@ async function submitEdit() {
   if (!state.editTarget) return;
   const { owner, index } = state.editTarget;
   const name = $('#editName').value.trim();
-  const stock = Math.max(0, Number($('#editStock').value) || 0);
+  const stockValue = $('#editStock').value.trim();
+  const stock = stockValue === '' ? 0 : Number(stockValue);
   const button = $('#editSave');
+
+  if (!Number.isInteger(stock) || stock < 0) {
+    const error = $('#editError');
+    error.textContent = 'Enter a whole-number stock quantity.';
+    error.hidden = false;
+    return;
+  }
 
   button.disabled = true;
   try {
@@ -462,6 +663,14 @@ async function submitRemove() {
         state.materials = state.materials.filter(m => m.id !== owner.item.id);
       }
     } else {
+      const targetVariation = owner.item.variations[index];
+      if (owner.kind === 'product' && Number.isFinite(Number(targetVariation?.id))) {
+        const { error } = await supabase
+          .from('finished_goods')
+          .delete()
+          .eq('id', Number(targetVariation.id));
+        if (error) throw error;
+      }
       await saveOwner(owner, owner.item.variations.filter((_, i) => i !== index));
     }
     if (typeof window.refreshLowStockAlerts === 'function') window.refreshLowStockAlerts();
