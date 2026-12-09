@@ -3,77 +3,147 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Report Generation</title>
+  <title>Reports · MiniLikha</title>
   <link rel="stylesheet" href="Reports.css" />
-  <script src="Reports.js"></script>
+  <script type="module" src="Reports.js" defer></script>
 </head>
 <body data-page="report">
   <main id="main" class="page">
+    <!-- 1. Header -->
     <header class="page-header">
       <div>
-        <h1>Report Generation</h1>
-        <p class="muted small">Monthly report · <span id="period-label">—</span></p>
+        <h1>Reports</h1>
+        <p class="subtitle" id="report-subtitle">Inventory Valuation &amp; Stock Summary · as of now</p>
+        <p class="print-meta" id="print-meta"></p>
       </div>
-
-      <div class="filter" id="filter">
-        <button class="filter-btn" id="filter-btn" aria-expanded="false" aria-haspopup="true">
-          <svg class="icon accent" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
-          <span class="muted">Filter</span>
-          <span id="filter-label">—</span>
+      <div class="header-actions no-print">
+        <button type="button" id="btn-export-csv" class="btn btn-secondary">
+          <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+          </svg>
+          <span>Export CSV</span>
         </button>
-
-        <div class="filter-panel" id="filter-panel" hidden>
-          <div class="year-nav">
-            <button class="icon-btn" id="prev-year" aria-label="Previous year">
-              <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" /></svg>
-            </button>
-            <span class="year" id="draft-year"></span>
-            <button class="icon-btn" id="next-year" aria-label="Next year">
-              <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" /></svg>
-            </button>
-          </div>
-          <div class="month-grid" id="month-grid"></div>
-          <p class="muted tiny">Dotted months have recorded sales.</p>
-        </div>
+        <button type="button" id="btn-print" class="btn btn-primary">
+          <svg class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z" />
+          </svg>
+          <span>Print</span>
+        </button>
       </div>
     </header>
 
-    <p class="status" id="status" role="status">Loading report…</p>
+    <!-- 2. Filter & Export Bar -->
+    <section class="card filter-bar no-print" aria-label="Report filters">
+      <div class="filter-group">
+        <label class="filter-label" for="report-select">Report</label>
+        <select id="report-select" class="control">
+          <option value="inventory-valuation">Inventory Valuation &amp; Stock Summary</option>
+          <option value="low-stock">Low-Stock &amp; Reorder Alert</option>
+          <option value="material-consumption">Raw Material Consumption &amp; Production</option>
+          <option value="production-capacity">Production Capacity (BOM Readiness)</option>
+          <option value="order-fulfillment">Order Fulfillment &amp; Status</option>
+          <option value="stock-movements">Product &amp; Material Movement Audit Log</option>
+        </select>
+      </div>
 
-    <div class="content" id="content" hidden>
-      <section class="kpi-grid" id="kpi-grid"></section>
+      <div class="filter-group">
+        <label class="filter-label" for="date-preset">Date Range</label>
+        <select id="date-preset" class="control">
+          <option value="today">Today</option>
+          <option value="last7">Last 7 Days</option>
+          <option value="thisMonth" selected>This Month</option>
+          <option value="custom">Custom Range</option>
+        </select>
+      </div>
 
-      <section class="mid-grid">
-        <article class="card">
-          <h2 id="donut-title">Revenue</h2>
-          <div id="donut"></div>
-        </article>
-        <article class="card">
-          <h2>Top Products</h2>
-          <p class="muted small" data-period></p>
-          <ol class="ranking" id="product-ranking"></ol>
-        </article>
-        <article class="card">
-          <h2>Top Customers</h2>
-          <p class="muted small" data-period></p>
-          <ol class="ranking" id="customer-ranking"></ol>
-        </article>
-      </section>
+      <div class="filter-group custom-dates" id="custom-date-wrap" hidden>
+        <label class="filter-label" for="date-start">From</label>
+        <input type="date" id="date-start" class="control" />
+      </div>
 
-      <article class="card">
-        <h2>Monthly Sales</h2>
-        <p class="muted small" data-period></p>
-        <div class="table-wrap">
-          <table class="sales-table">
-            <thead>
-              <tr><th>Date</th><th>Order</th><th>Customer</th><th class="num">Items</th><th class="num">Total</th></tr>
-            </thead>
-            <tbody id="sales-body"></tbody>
-          </table>
-        </div>
-      </article>
+      <div class="filter-group custom-dates" id="custom-date-end-wrap" hidden>
+        <label class="filter-label" for="date-end">To</label>
+        <input type="date" id="date-end" class="control" />
+      </div>
+
+      <div class="filter-group" id="category-filter-wrap">
+        <label class="filter-label" id="category-filter-label" for="category-filter">Category</label>
+        <select id="category-filter" class="control">
+          <option value="All">All Categories</option>
+        </select>
+      </div>
+
+      <div class="filter-group" id="status-filter-wrap">
+        <label class="filter-label" id="status-filter-label" for="status-filter">Status</label>
+        <select id="status-filter" class="control">
+          <option value="All">All Statuses</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Status / Error Banner -->
+    <div id="error-banner" class="error-banner" role="alert" hidden>
+      <span id="error-message">Couldn’t load report data.</span>
+      <button type="button" id="btn-retry" class="btn btn-secondary btn-sm">Retry</button>
     </div>
+
+    <!-- 3. Four KPI Summary Cards -->
+    <section class="kpi-grid" id="kpi-grid" aria-label="Key performance indicators">
+      <article class="card kpi kpi-skeleton"><span class="kpi-label">Total Finished Units</span><span class="kpi-value">…</span><span class="kpi-hint">Loading…</span></article>
+      <article class="card kpi kpi-skeleton"><span class="kpi-label">Low / Out-of-Stock Items</span><span class="kpi-value">…</span><span class="kpi-hint">Loading…</span></article>
+      <article class="card kpi kpi-skeleton"><span class="kpi-label">Pending / Active Orders</span><span class="kpi-value">…</span><span class="kpi-hint">Loading…</span></article>
+      <article class="card kpi kpi-skeleton"><span class="kpi-label">Most Consumed Raw Material</span><span class="kpi-value">…</span><span class="kpi-hint">Loading…</span></article>
+    </section>
+
+    <!-- 4. Active Report Chart Card -->
+    <section class="card chart-card" aria-labelledby="chart-title">
+      <div class="section-head">
+        <div>
+          <h2 id="chart-title">Stock Status Breakdown</h2>
+          <p class="muted small" id="chart-subtitle"></p>
+        </div>
+        <div class="summary-pills" id="report-summary-pills"></div>
+      </div>
+      <div id="chart-container" class="chart-container">
+        <p class="empty">Loading chart…</p>
+      </div>
+      <p id="chart-text-summary" class="chart-summary"></p>
+      <div id="report-notes" class="report-notes" hidden></div>
+    </section>
+
+    <!-- 5. Filterable Detail Table -->
+    <section class="card table-card" aria-labelledby="table-title">
+      <div class="table-toolbar">
+        <div>
+          <h2 id="table-title">Report Details</h2>
+          <p class="muted small" id="table-count">Loading…</p>
+        </div>
+        <div class="search-wrap no-print">
+          <label class="sr-only" for="table-search">Search table</label>
+          <input type="search" id="table-search" class="control search-input" placeholder="Search rows…" />
+        </div>
+      </div>
+
+      <div class="table-wrap" id="table-scroll-wrap">
+        <table class="report-table" id="report-table">
+          <thead id="table-head"></thead>
+          <tbody id="table-body">
+            <tr><td class="empty-cell">Loading report data…</td></tr>
+          </tbody>
+          <tfoot id="table-foot"></tfoot>
+        </table>
+      </div>
+
+      <div class="pagination no-print" id="pagination-bar" hidden>
+        <span id="pagination-info" class="muted small"></span>
+        <div class="pagination-btns">
+          <button type="button" id="btn-prev-page" class="btn btn-secondary btn-sm">Previous</button>
+          <button type="button" id="btn-next-page" class="btn btn-secondary btn-sm">Next</button>
+        </div>
+      </div>
+    </section>
   </main>
+
   <script src="Navigation.js"></script>
 </body>
 </html>

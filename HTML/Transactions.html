@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Transactions</title>
   <link rel="stylesheet" href="Transactions.css" />
-  <script src="Transactions.js"></script>
+  <script type="module" src="Transactions.js" defer></script>
 </head>
 <body data-page="transactions">
   <main id="main" class="page">
@@ -39,6 +39,77 @@
       <p id="tableMessage" class="table-message">Loading transactions…</p>
     </section>
   </main>
+
+  <!-- Transaction details modal -->
+  <dialog id="transactionModal" class="modal modal-lg" aria-labelledby="modalTitle">
+    <div class="modal-header">
+      <h2 id="modalTitle" class="modal-title">Transaction Details</h2>
+      <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="summary-grid">
+        <div>
+          <p class="summary-label">Transaction ID</p>
+          <p id="modalTxnCode" class="summary-value mono"></p>
+        </div>
+        <div>
+          <p class="summary-label">Customer</p>
+          <p id="modalCustomer" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Date</p>
+          <p id="modalDate" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Order Status</p>
+          <p id="modalStatus" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Payment Method</p>
+          <p id="modalPaymentMethod" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Total Amount</p>
+          <p id="modalTotalAmount" class="summary-value accent"></p>
+        </div>
+        <div>
+          <p class="summary-label">Payment Amount</p>
+          <p id="modalPaymentAmount" class="summary-value"></p>
+        </div>
+        <div>
+          <p class="summary-label">Delivery Date</p>
+          <p id="modalDeliveryDate" class="summary-value"></p>
+        </div>
+        <div class="summary-span">
+          <p class="summary-label">Delivery Address</p>
+          <p id="modalAddress" class="summary-value"></p>
+        </div>
+      </div>
+
+      <div class="details-section">
+        <div class="details-section-header">
+          <h3 class="details-heading">Order Items</h3>
+          <span id="modalItemCount" class="details-count"></span>
+        </div>
+        <div class="bordered table-scroll">
+          <table class="details-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Variation</th>
+                <th class="num">Qty</th>
+                <th class="num">Unit Price</th>
+                <th class="num">Subtotal</th>
+                <th>Notes / Options</th>
+              </tr>
+            </thead>
+            <tbody id="modalDetailRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </dialog>
   <script src="Navigation.js"></script>
 </body>
 </html>

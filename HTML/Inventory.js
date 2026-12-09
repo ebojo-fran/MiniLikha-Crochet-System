@@ -344,6 +344,22 @@ function render() {
   renderTable();
 }
 
+async function updateStockWithReason(rpcName, id, newQty, changeType, note) {
+  const { error } = await supabase.rpc(rpcName, {
+    p_id: Number(id),
+    p_new_quantity: Number(newQty),
+    p_change_type: changeType,
+    p_note: note ?? null,
+  });
+  if (!error) return true;
+  const code = String(error.code ?? '');
+  const msg = String(error.message ?? '').toLowerCase();
+  if (code === '42883' || code === 'PGRST202' || msg.includes('could not find the function')) {
+    return false;
+  }
+  throw error;
+}
+
 /* --------------------- Raw Material Stock Deduction ---------------- */
 async function deductRawMaterialsForProduction(productId, producedUnits) {
   const units = Number(producedUnits) || 0;
@@ -469,12 +485,28 @@ async function deductRawMaterialsForProduction(productId, producedUnits) {
       patch[statusField] = newStatus;
     }
 
-    const { error: updateError } = await supabase
-      .from('raw_materials')
-      .update(patch)
-      .eq(pkField, targetRow[pkField]);
+    const usedRpc = stockField === 'variation_quantity'
+      ? await updateStockWithReason(
+          'update_raw_material_stock',
+          targetRow[pkField],
+          patch[stockField],
+          'production',
+          `Consumed for product #${productId} (${units} unit${units === 1 ? '' : 's'})`
+        )
+      : false;
 
-    if (updateError) throw updateError;
+    const remainingPatch = usedRpc
+      ? Object.fromEntries(Object.entries(patch).filter(([k]) => k !== stockField))
+      : patch;
+
+    if (Object.keys(remainingPatch).length > 0) {
+      const { error: updateError } = await supabase
+        .from('raw_materials')
+        .update(remainingPatch)
+        .eq(pkField, targetRow[pkField]);
+
+      if (updateError) throw updateError;
+    }
   }
 
   // Reload raw materials in memory so switching to the Raw Materials tab shows updated stock immediately
@@ -487,19 +519,33 @@ async function deductRawMaterialsForProduction(productId, producedUnits) {
   }
 }
 
-async function persistFinishedGoodsVariations(productId, variations) {
+async function persistFinishedGoodsVariations(productId, variations, previousVariations = []) {
+  const prevById = new Map(previousVariations.map(v => [String(v.id), v]));
   const existingRows = variations.filter(v => Number.isFinite(Number(v.id)));
   const newRows = variations.filter(v => !Number.isFinite(Number(v.id)));
 
   for (const v of existingRows) {
-    const { error } = await supabase
-      .from('finished_goods')
-      .update({
-        variation_name: v.name,
-        variation_quantity: v.stock,
-      })
-      .eq('id', Number(v.id));
-    if (error) throw error;
+    const prev = prevById.get(String(v.id));
+    const prevStock = prev ? Number(prev.stock) || 0 : 0;
+    const changeType = v.stock > prevStock ? 'production' : 'adjustment';
+    const usedRpc = await updateStockWithReason(
+      'update_finished_good_stock',
+      v.id,
+      v.stock,
+      changeType,
+      changeType === 'production' ? `Produced ${v.stock - prevStock} unit(s)` : 'Inventory adjustment'
+    );
+
+    if (!usedRpc || (prev && prev.name !== v.name)) {
+      const patch = usedRpc
+        ? { variation_name: v.name }
+        : { variation_name: v.name, variation_quantity: v.stock };
+      const { error } = await supabase
+        .from('finished_goods')
+        .update(patch)
+        .eq('id', Number(v.id));
+      if (error) throw error;
+    }
   }
 
   if (newRows.length > 0) {
@@ -534,7 +580,11 @@ async function saveOwner(owner, variations) {
 
   if (owner.kind === 'product') {
     const producedUnits = getProducedUnitIncrease(owner.item.variations, variations);
-    const savedVariations = await persistFinishedGoodsVariations(owner.item.productId, variations);
+    const savedVariations = await persistFinishedGoodsVariations(
+      owner.item.productId,
+      variations,
+      owner.item.variations
+    );
 
     await deductRawMaterialsForProduction(owner.item.productId, producedUnits);
 
@@ -545,17 +595,34 @@ async function saveOwner(owner, variations) {
     };
     replaceItem(state.products, 'sku', updatedProduct);
   } else {
+    const prevStock = Number(owner.item.currentStock) || 0;
+    const changeType = total > prevStock ? 'restock' : 'adjustment';
     const updatedItem = {
       ...owner.item,
       variations,
       currentStock: total,
       status: getStockStatus(total, owner.item.reorderLevel),
     };
-    const dbPatch = {
-      variation_quantity: total,
-      material_variation: variations.map(v => v.name).join(', '),
-      status: updatedItem.status,
-    };
+    const usedRpc = total !== prevStock
+      ? await updateStockWithReason(
+          'update_raw_material_stock',
+          owner.item.id,
+          total,
+          changeType,
+          changeType === 'restock' ? `Restocked ${total - prevStock} unit(s)` : 'Inventory adjustment'
+        )
+      : false;
+
+    const dbPatch = usedRpc
+      ? {
+          material_variation: variations.map(v => v.name).join(', '),
+          status: updatedItem.status,
+        }
+      : {
+          variation_quantity: total,
+          material_variation: variations.map(v => v.name).join(', '),
+          status: updatedItem.status,
+        };
     const { error } = await supabase
       .from('raw_materials')
       .update(dbPatch)
